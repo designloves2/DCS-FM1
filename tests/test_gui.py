@@ -125,8 +125,25 @@ class VirtualPanelTests(unittest.TestCase):
         w.resize(870, 520)                       # scale 1: design coordinates = pixels
         w.show()
         QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(499, 179))          # FX = button 1
-        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(166 + 12, 83))      # SELECT right half
-        self.assertEqual(evs, [(1, 0, 1), (1, 0, 0), (20, 1, 1)])
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(166, 83))           # a click alone: no turn
+        self.assertEqual(evs, [(1, 0, 1), (1, 0, 0)])
+        from PyQt6.QtCore import QEvent, QPointF
+        from PyQt6.QtGui import QMouseEvent
+
+        def mouse(kind, y):
+            e = QMouseEvent(kind, QPointF(166, y), QPointF(166, y), Qt.MouseButton.LeftButton,
+                            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            {QEvent.Type.MouseButtonPress: w.mousePressEvent, QEvent.Type.MouseMove: w.mouseMoveEvent,
+             QEvent.Type.MouseButtonRelease: w.mouseReleaseEvent}[kind](e)
+        mouse(QEvent.Type.MouseButtonPress, 83)                                       # drag UP 24 px
+        mouse(QEvent.Type.MouseMove, 59)
+        mouse(QEvent.Type.MouseButtonRelease, 59)
+        self.assertEqual(evs[2:], [(20, 1, 1)] * 3)                                   # 3 clicks clockwise
+        n = len(evs)
+        mouse(QEvent.Type.MouseButtonPress, 83)                                       # drag DOWN 16 px
+        mouse(QEvent.Type.MouseMove, 99)
+        mouse(QEvent.Type.MouseButtonRelease, 99)
+        self.assertEqual(evs[n:], [(20, 1, -1)] * 2)                                  # 2 clicks counter-clockwise
         QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(70, 433))           # first white key: id 32
         self.assertEqual(evs[-2:], [(32, 0, 1), (32, 0, 0)])
         w.t.stop()

@@ -2,7 +2,7 @@
 
 Input ids are the firmware's (firmware/dcs_fm1/app.c): buttons 1..14, encoders 20..26,
 MASTER 30, keys 32..58. Mouse: click = press/release (hold 0.6 s = long press);
-knobs: wheel or click left/right half = turn; MASTER: wheel.
+knobs: press and drag UP = clockwise, DOWN = counter-clockwise (the wheel works too); MASTER: same.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ BLACK_LABELS = ["OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", 
 BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY\nSTOP", "REC"]
 BTN_X = [499, 553, 607, 661, 714, 768]
 LONG_MS = 600
+DRAG_PX = 8.0                      # design pixels of vertical drag per knob click
 PLATE = '#6fd6bd'                          # mint plates: keyboard bed, button block, OCT block
 KEY_MINT, KEY_LIT = '#a6ecda', '#f0fffa'   # all 27 keys and the 14 buttons: mint; lighter while held
 INK = '#0f2b25'                            # dark printing on the mint parts
@@ -65,6 +66,9 @@ class VirtualPanel(QWidget):
         self.dev = dev
         self.items = build_items()
         self.down: Optional[Item] = None
+        self.drag: Optional[Item] = None     # knob being dragged
+        self.drag_y = 0.0
+        self.drag_acc = 0.0
         self.long_sent = False
         self.master = 0
         self.cur: dict = {}                  # page -> displayed knob position 0..255 (animated)
@@ -109,11 +113,38 @@ class VirtualPanel(QWidget):
             self.down, self.long_sent = it, False
             self.dev.press(it.id)
             self.hold.start(LONG_MS)
-        elif it.kind == "enc":
-            self._turn(it, 1 if self._to_design(e.position()).x() >= it.rect.center().x() else -1)
+        elif it.kind in ("enc", "pot"):
+            self.drag, self.drag_y, self.drag_acc = it, self._to_design(e.position()).y(), 0.0
+            self.turned[it.id] = 0
         self.update()
 
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        """Dragging a knob: up = clockwise, down = counter-clockwise."""
+        if not self.drag:
+            return
+        y = self._to_design(e.position()).y()
+        self.drag_acc += self.drag_y - y              # screen y grows downwards: up = positive
+        self.drag_y = y
+        steps = int(self.drag_acc / DRAG_PX)
+        if steps:
+            self.drag_acc -= steps * DRAG_PX
+            self._knob_steps(self.drag, steps)
+        self.update()
+
+    def _knob_steps(self, it: Item, steps: int) -> None:
+        if it.kind == "enc":
+            d = 1 if steps > 0 else -1
+            for _ in range(abs(steps)):
+                self._turn(it, d)
+        else:
+            self.master = max(0, min(127, self.master + steps * 3))
+            self.dev._event(30, m.KIND_POT, self.master)
+
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self.drag:
+            self.turned.pop(self.drag.id, None)
+            self.drag = None
+            self.update()
         if self.down:
             self.hold.stop()
             self.dev.release(self.down.id)
@@ -124,12 +155,8 @@ class VirtualPanel(QWidget):
         it = self._hit(e.position())
         if not it:
             return
-        step = 1 if e.angleDelta().y() > 0 else -1
-        if it.kind == "enc":
-            self._turn(it, step)
-        elif it.kind == "pot":
-            self.master = max(0, min(127, self.master + step * 4))
-            self.dev._event(30, m.KIND_POT, self.master)
+        if it.kind in ("enc", "pot"):
+            self._knob_steps(it, 1 if e.angleDelta().y() > 0 else -1)
         self.update()
 
     def _turn(self, it: Item, d: int) -> None:
@@ -143,7 +170,7 @@ class VirtualPanel(QWidget):
             self.update()
 
     def _tick(self) -> None:
-        if self.turned and not self.down and time.monotonic() % 0.5 < 0.04:
+        if self.turned and not self.down and not self.drag and time.monotonic() % 0.5 < 0.04:
             self.turned.clear()
         for page, u in self.dev.display.items():          # ease the knob toward its target
             if u.widget == m.W_KNOB:
