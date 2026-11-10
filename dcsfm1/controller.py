@@ -107,6 +107,13 @@ class AppController:
             self.note(f"opened {name}")
         return len(self.ports)
 
+    def release_ports(self) -> None:
+        """Close the FM-1 MIDI ports (another tool, e.g. M-Flasher, needs the unit)."""
+        for p in self.ports:
+            p.close()
+        self.ports = []
+        self.runtime.devices.links.clear()
+
     def poll(self) -> None:
         for p in self.ports:
             p.poll()

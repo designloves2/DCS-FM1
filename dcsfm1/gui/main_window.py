@@ -56,12 +56,13 @@ class MainWindow(QMainWindow):
         self.btn_scan = QPushButton("Scan FM-1")
         self.btn_run = QPushButton("RUN")
         self.btn_stop = QPushButton("STOP")
+        self.btn_fw = QPushButton("Firmware...")
         self.btn_save = QPushButton("Save profile")
         self.btn_load = QPushButton("Load profile")
         for w in (self.lbl_bios, self.lbl_devs):
             top.addWidget(w)
         top.addStretch()
-        for b in (self.btn_scan, self.btn_load, self.btn_save, self.btn_run, self.btn_stop):
+        for b in (self.btn_scan, self.btn_fw, self.btn_load, self.btn_save, self.btn_run, self.btn_stop):
             top.addWidget(b)
         v.addLayout(top)
 
@@ -123,6 +124,7 @@ class MainWindow(QMainWindow):
 
         # signals
         self.btn_scan.clicked.connect(self._scan)
+        self.btn_fw.clicked.connect(self._firmware)
         self.btn_run.clicked.connect(self._run)
         self.btn_stop.clicked.connect(self._stop)
         self.btn_save.clicked.connect(self._save)
@@ -337,6 +339,12 @@ class MainWindow(QMainWindow):
     # ---- actions ---------------------------------------------------------------------------------------
     def _log(self, s: str) -> None:
         self.log.appendPlainText(s)
+
+    def _firmware(self) -> None:
+        from .firmware_dialog import FirmwareDialog
+        dlg = FirmwareDialog(self.ctl, parent=self)
+        dlg.exec()
+        self.refresh_all()
 
     def _scan(self) -> None:
         n = self.ctl.scan_ports()
