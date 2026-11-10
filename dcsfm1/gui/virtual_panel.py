@@ -25,7 +25,9 @@ BLACK_LABELS = ["OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", 
 BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY\nSTOP", "REC"]
 BTN_X = [499, 553, 607, 661, 714, 768]
 LONG_MS = 600
-KEY_MINT, KEY_LIT = '#8fdcc4', '#e4fff5'   # all 27 keys: mint; lighter while held
+PLATE = '#6fd6bd'                          # mint plates: keyboard bed, button block, OCT block
+KEY_MINT, KEY_LIT = '#a6ecda', '#f0fffa'   # all 27 keys and the 14 buttons: mint; lighter while held
+INK = '#0f2b25'                            # dark printing on the mint parts
 FOCUS_S = 3.0                      # keep in step with firmware FOCUS_MS
 # F/A-18C night cockpit: fluorescent lime-green instrument lighting on black (LCD colours)
 LIME, LIME_LIGHT, LIME_LABEL = '#aaff28', '#e6ffa8', '#5f9a1c'
@@ -161,18 +163,18 @@ class VirtualPanel(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#1b1b1e"))
+        p.fillRect(self.rect(), QColor("#0c0c0e"))
         s = self._scale()
         p.translate((self.width() - W * s) / 2, (self.height() - H * s) / 2)
         p.scale(s, s)
-        p.setPen(QPen(QColor("#555"), 2))
-        p.setBrush(QColor("#2a2a2e"))
-        p.drawRoundedRect(QRectF(2, 2, W - 4, H - 4), 34, 34)
-        p.setPen(QPen(QColor("#444"), 1.5))
-        p.setBrush(QColor("#222226"))
-        p.drawRoundedRect(QRectF(466, 148, 338, 116), 12, 12)      # button block frame
-        p.drawRoundedRect(QRectF(38, 224, 140, 40), 10, 10)                    # OCT frame
-        p.drawRoundedRect(QRectF(34, 292, 800, 200), 30, 30)                   # keyboard frame
+        p.setPen(QPen(QColor("#2e2e33"), 2))
+        p.setBrush(QColor("#151518"))
+        p.drawRoundedRect(QRectF(2, 2, W - 4, H - 4), 34, 34)               # black body
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PLATE))
+        p.drawRoundedRect(QRectF(466, 148, 338, 116), 14, 14)               # button block plate
+        p.drawRoundedRect(QRectF(38, 224, 140, 40), 10, 10)                 # OCT plate
+        p.drawRoundedRect(QRectF(34, 292, 800, 200), 30, 30)                # keyboard plate
         for it in self.items:
             self._draw_item(p, it)
         self._draw_screen(p)
@@ -189,35 +191,35 @@ class VirtualPanel(QWidget):
         if it.kind in ("enc", "pot"):
             c = r.center()
             hot = it.id in self.turned
-            p.setPen(QPen(QColor("#ffb84a" if hot else "#777"), 3))
-            p.setBrush(QColor("#111"))
+            p.setPen(QPen(QColor(PLATE if hot else "#3a3a40"), 3))
+            p.setBrush(QColor("#08080a"))
             p.drawEllipse(c, 21, 21)
             ang = math.radians(-90 + ((self.master / 127) * 270 - 135 if it.kind == "pot" else 0))
             p.setPen(QPen(QColor("#ddd"), 2.5))
             p.drawLine(c, QPointF(c.x() + 15 * math.cos(ang), c.y() + 15 * math.sin(ang)))
-            p.setPen(QColor("#9a9aa2"))
+            p.setPen(QColor("#e6e6ea"))
             p.setFont(self._font(11))
             p.drawText(QRectF(c.x() - 50, r.top() - 17, 100, 14), Qt.AlignmentFlag.AlignCenter, it.label)
             return
         if it.kind == "key":
             # this unit's keys are all one mint colour (upper and lower row alike); a held key lights up
             upper = it.rect.top() < 380
-            p.setPen(QPen(QColor("#4f9a84"), 1.5))
+            p.setPen(QPen(QColor("#2f7a68"), 1.5))
             p.setBrush(QColor(KEY_LIT if held else KEY_MINT))
             p.drawRoundedRect(r, 14, 14)
             slot = QRectF(r.center().x() - 3, r.top() + 14, 6, 26 if upper else r.height() - 28)
-            p.setBrush(QColor("#15332b"))
+            p.setBrush(QColor(INK))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawRoundedRect(slot, 3, 3)
             if it.label:
-                p.setPen(QColor("#15332b"))
+                p.setPen(QColor(INK))
                 p.setFont(self._font(10, True))
                 p.drawText(QRectF(r.left(), r.bottom() - 18, r.width(), 14), Qt.AlignmentFlag.AlignCenter, it.label)
             return
-        p.setPen(QPen(QColor("#777"), 1.5))
-        p.setBrush(QColor("#ffb84a" if held else "#3a3a40"))
+        p.setPen(QPen(QColor("#2f7a68"), 1.5))
+        p.setBrush(QColor(KEY_LIT if held else KEY_MINT))
         p.drawRoundedRect(r, 8, 8)
-        p.setPen(QColor("#111" if held else "#eee"))
+        p.setPen(QColor(INK))
         p.setFont(self._font(11, True))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, it.label)
 
