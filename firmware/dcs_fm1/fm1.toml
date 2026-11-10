@@ -4,6 +4,7 @@ id_prefix = "FM-1_77"          # package identity; dev FM-1_7700 (an unused pref
 usb_manufacturer = "DCS-FM1"
 usb_product = "DCS-FM1 FM-1"
 o2 = []
+words = "words.tsv"
 ble = false                    # no Bluetooth (ADR-002)
 # firmware.json
 author = "designloves2"

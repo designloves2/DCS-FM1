@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+# DCS-FM1 words for a screen reader: the text on the screen <TAB> what to say.
+# url: https://github.com/Designloves2/dcs-fm1/words/
+DCS-FM1	D C S F M 1
+LINK	linked to mapper
+WAITING	waiting for mapper
+NO MAPPER	no mapper

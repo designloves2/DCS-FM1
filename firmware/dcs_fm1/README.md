@@ -6,13 +6,20 @@ Status: **source written, not yet built for the FM-1.** What has been verified, 
 | --- | --- |
 | Protocol codec (`dcs_proto.c`) byte-identical to Python (`dcsfm1/protocol.py`) | verified (`test/test_proto.c`, MSVC, 6 golden vectors incl. 512-byte payload) |
 | App logic (`app.c`): HELLO/caps handshake, input ids, events + sequence numbers, long press, pot hysteresis, event queue overflow, display parsing, link states | verified on a host with a **stubbed platform** (`test/test_app.c`) and cross-checked against the Python Mapper (`tests/test_firmware_logic.py`) |
-| `app.c` compiles against the real fm1-base platform (`plat.h`, `gfx.c`) | **not verified** — needs `tools/build.py` |
+| `app.c` builds against the real fm1-base platform in its **host simulator** (real `plat.h`/`gfx.c`, `-Wall -Wextra` clean) and runs there: handshake, events, display rendering, link loss dims values, PING | verified (`tests/test_firmware_sim.py`, screenshots checked by eye) |
 | JieLi toolchain build (`.fwsc`), size budget (581 KB / 96 KB) | **not verified** |
 | Runs on an FM-1 (display, input scan, USB-MIDI SysEx) | **not verified**; flashing is forbidden until backup + restore are verified per device (spec 3.2) |
 
 ## Input ids (shared with `dcsfm1/device.py`)
 
 buttons `1..14` (= `B_*` + 1), encoders `20..26` (= `EN_*` + 20), MASTER `30`, keys `32..58`.
+
+## Host simulator build on this PC (what was actually done)
+
+No gcc here. Used: `pip install ziglang pillow`; a 40-line launcher `C:\AIm1-firmware	ools\cc.exe` that runs
+`zig cc -target x86_64-windows-gnu`; `CC=...cc.exe python tools/build.py dcs_fm1 --host`. One local edit in the
+cloned fm1-base: `tools/gen_font.py` skips the `tnum` font feature when Pillow has no libraqm (digit widths differ
+slightly from a real build; irrelevant to the logic).
 
 ## Build (fm1-base)
 

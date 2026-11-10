@@ -245,12 +245,15 @@ static void input_scan(void)
 /* -------------------------------------------------------------- display --- */
 static uint16_t c_alarm(void) { return RGB(232, 76, 60); }
 
+/* the Mapper is there: HELLO accepted and a frame (its heartbeat) arrived lately. Without it the values on
+ * screen are old: they are drawn dim, never as current (spec 6.2) */
+static int link_ok(void) { return g.linked && plat_ms() - g.last_rx_ms < LINK_TIMEOUT_MS; }
+
 static void draw_head(void)
 {
-    uint32_t now = plat_ms();
     const char *st;
     uint16_t col;
-    if (g.linked && now - g.last_rx_ms < LINK_TIMEOUT_MS) { st = "LINK"; col = C_HI; }
+    if (link_ok()) { st = "LINK"; col = C_HI; }
     else if (g.linked) { st = "NO MAPPER"; col = c_alarm(); }
     else { st = "WAITING"; col = C_GRAY; }
     cv_begin(240, HEAD_H, C_BLACK);
@@ -265,7 +268,7 @@ static void draw_row(uint32_t r)
     cv_begin(240, ROW_H, C_BLACK);
     cv_rect(8, ROW_H - 1, 224, 1, C_LINE);
     if (p->used && !(p->flags & 2u)) {                    /* flags: bit0 stale, bit1 blank */
-        uint16_t vc = (p->flags & 1u) ? C_DIM : C_HI;
+        uint16_t vc = ((p->flags & 1u) || !link_ok()) ? C_DIM : C_HI;
         int32_t w = text_w(&FONT_B, p->value);
         cv_text(8, 8, &FONT_XS, p->label, C_GRAY);
         cv_text(232 - w - (p->unit[0] ? text_w(&FONT_XS, p->unit) + 4 : 0), 3, &FONT_B, p->value, vc);
@@ -313,12 +316,18 @@ void app_input_only(void) { input_scan(); }
 void app_frame(void)
 {
     static uint32_t last_head, last_leds_b, last_leds_k;
-    uint32_t now = plat_ms();
+    static int last_link;
+    uint32_t now = plat_ms(), r;
     input_scan();
     pump_tx();
     if (now - last_head >= 500u) {                         /* link state may have timed out */
         last_head = now;
         g.dirty_head = 1;
+    }
+    if (link_ok() != last_link) {                          /* values turn dim / bright with the link */
+        last_link = link_ok();
+        for (r = 0; r < NPAGES; r++)
+            g.dirty_row[r] = 1;
     }
     if (g.btn != last_leds_b || g.keys != last_leds_k) {   /* local feedback: lit while held */
         last_leds_b = g.btn;
