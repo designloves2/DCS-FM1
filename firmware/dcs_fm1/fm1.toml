@@ -6,6 +6,8 @@ usb_product = "DCS-FM1 FM-1"
 o2 = []
 words = "words.tsv"
 ble = false                    # no Bluetooth (ADR-002)
+usb_audio_in = false           # no USB audio: the DCS firmware is MIDI only (ADR-002)
+usb_audio_out = false
 # firmware.json
 author = "designloves2"
 description = "FM-1 as a DCS World F/A-18C auxiliary panel: inputs and display driven by the DCS-FM1 Mapper over USB-MIDI SysEx."

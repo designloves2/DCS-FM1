@@ -1,5 +1,6 @@
 /* Host logic test for app.c with a stubbed platform. Prints "TX <hex>" for every SysEx frame the
  * firmware sends and "TEXT <str>" for every drawn string; tests/test_firmware_logic.py asserts on it. */
+#define DCS_HOST_TEST 1
 #include <stdio.h>
 #include <string.h>
 #include "stub/plat.h"

@@ -1,0 +1,35 @@
+diff --git a/tools/build.py b/tools/build.py
+index a74366d..b1fb2ac 100755
+--- a/tools/build.py
++++ b/tools/build.py
+@@ -369,6 +369,8 @@ def _builder_start():
+ def tc(tool, *args):
+     """run a toolchain binary (pi32v2/bin/..., common/bin/...) with cwd ROOT; paths relative to ROOT"""
+     rel = [str(Path(a).resolve().relative_to(ROOT)) if isinstance(a, Path) else a for a in args]
++    if os.name == "nt":             # local (Windows host -> Linux container): ROOT is /work, '/' separators
++        rel = [str(a).replace(str(ROOT), "/work").replace("\\", "/") for a in rel]
+     if tool == "cc":                # the toolchain's cc wrapper needs python3; call clang directly
+         tool, rel = "pi32v2/bin/clang", ["-target", "pi32v2", *rel]
+     if use_docker():
+diff --git a/tools/gen_font.py b/tools/gen_font.py
+index c95a3d9..ef76996 100755
+--- a/tools/gen_font.py
++++ b/tools/gen_font.py
+@@ -17,7 +17,7 @@ import heapq
+ import sys
+ from pathlib import Path
+ 
+-from PIL import Image, ImageDraw, ImageFont
++from PIL import Image, ImageDraw, ImageFont, features
+ 
+ FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+ # (name, file, px, scale, pixel, first, last): pixel fonts are rendered without
+@@ -170,7 +170,7 @@ def render(ttf, px, scale, pixel, first, last):
+         names = [a["name"] if isinstance(a["name"], str) else a["name"].decode() for a in font.get_variation_axes()]
+         font.set_variation_by_axes([float(axes.get(n.lower()[:4], axes.get(n, 0)) or a["default"])
+                                     for n, a in zip(names, font.get_variation_axes())])
+-    feats = None if pixel else ["tnum"]
++    feats = None if pixel or not features.check("raqm") else ["tnum"]   # local: no libraqm on this PC
+     asc, desc = font.getmetrics()
+     top = max(0, font.getbbox("A8|(", features=feats)[1] - 1)
+     h = asc + desc - top

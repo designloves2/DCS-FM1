@@ -5,7 +5,13 @@
  * Input ids (must match dcsfm1/device.py VirtualFM1.INPUTS):
  *   buttons 1..14 = B_* + 1, encoders 20..26 = EN_* + 20, MASTER pot 30, keys 32..58 = key + 32
  */
+#if defined(PLAT_HOST) || defined(DCS_HOST_TEST)
 #include <string.h>
+#else                                    /* the device build has no libc headers: felucca-bsp chip/libc.c provides these */
+void *memset(void *d, int c, unsigned n);
+void *memcpy(void *d, const void *s, unsigned n);
+int memcmp(const void *a, const void *b, unsigned n);
+#endif
 #include "dcs_proto.h"
 #include "dcs_proto.c"
 

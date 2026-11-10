@@ -1,13 +1,13 @@
 # DCS-FM1 firmware (fm1-base app)
 
-Status: **runs in fm1-base's host simulator; not yet built for or run on a real FM-1.** What has been verified, and what has not:
+Status: **builds a device package (`.fwsc`) and runs in fm1-base's host simulator; not yet run on a real FM-1.** What has been verified, and what has not:
 
 | Check | State |
 | --- | --- |
 | Protocol codec (`dcs_proto.c`) byte-identical to Python (`dcsfm1/protocol.py`) | verified (`test/test_proto.c`, MSVC, 6 golden vectors incl. 512-byte payload) |
 | App logic (`app.c`): HELLO/caps handshake, input ids, events + sequence numbers, long press, pot hysteresis, event queue overflow, display parsing, link states | verified on a host with a **stubbed platform** (`test/test_app.c`) and cross-checked against the Python Mapper (`tests/test_firmware_logic.py`) |
 | `app.c` builds against the real fm1-base platform in its **host simulator** (real `plat.h`/`gfx.c`, `-Wall -Wextra` clean) and runs there: handshake, events, display rendering, link loss dims values, PING | verified (`tests/test_firmware_sim.py`, screenshots checked by eye) |
-| JieLi toolchain build (`.fwsc`), size budget (581 KB / 96 KB) | **not verified** |
+| Device build (JieLi pi32v2 toolchain 20260730.1 in Docker): `dcsfm1.bin` 78,592 B of 581 KB, RAM `.data+.bss` 14,884 B of 96 KB, pool 69,124 B of 336 KB, build.py's own checks (RAM-code calls, 64-bit multiply, soft-double, register access) all ok; package `dcsfm1.fwsc` 614,938 B, identity `FM-1_7700` | verified (build output) |
 | Runs on an FM-1 (display, input scan, USB-MIDI SysEx) | **not verified**; flashing is forbidden until backup + restore are verified per device (spec 3.2) |
 
 ## Input ids (shared with `dcsfm1/device.py`)
@@ -48,10 +48,30 @@ python -m unittest tests.test_firmware_logic
   fold is all zero and the Mapper treats two such devices as an identity conflict (safe, but unusable).
 - The device keeps no settings and never writes flash (ADR-003).
 
-## Device (.fwsc) build: blocked on this PC
+## Device (.fwsc) build on this PC (done 2026-11-10)
 
-fm1-base's `tools/build.py` runs the JieLi pi32v2 toolchain, which is **Linux x86-64 only** (`JIELI_TOOLCHAIN`;
-on Windows/macOS every tool runs in a linux/amd64 container via Docker). Checked 2026-11-10: WSL is not running
-(`wsl --status` -> 0x80070422), Docker is not installed. The build also reads three files from a JieLi AC79 SDK
-checkout (`uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin`; `$AC79_SDK`). Not downloaded: nothing could run it here.
-Options: enable WSL2 or install Docker (system changes, user's call), use a Linux machine, or build in CI.
+Environment: Docker Desktop (WSL2 backend; the `WslService` had to be switched from Disabled to Manual by the
+user), JieLi Linux toolchain from `tools/get_toolchain.sh` (extracted to `C:\AI\fm1-firmware\jieli`; its
+`libcompiler-rt.a` symlinks could not be created on NTFS, the build did not need them), `git submodule update
+--init` for `bsp` (felucca-bsp, the commit fm1-base pins).
+
+SDK files: `uboot.boot`, `cfg_tool.bin`, `cfg/eq_cfg_hw.bin` taken from the third-party mirror
+`amitv87/fw-AC79_AIoT_SDK` (no official public repository was found) and **accepted only because their SHA-256
+equal the hashes pinned in fm1-base `tools/build.py`** (SDK V1.2.1). They sit in `C:\AI\fm1-firmware\ac79_sdk`.
+
+```
+set PYTHONUTF8=1
+set JIELI_TOOLCHAIN=C:\AI\fm1-firmware\jieli\jieli-linux-toolchains-20260730.1
+set AC79_SDK=C:\AI\fm1-firmware\ac79_sdk
+python tools/build.py dcs_fm1          # -> dcs_fm1/build/dcsfm1.fwsc
+```
+
+Local edits to the fm1-base checkout (not upstreamed; `fm1-base-windows.patch` in this directory): `tools/build.py`
+passes `/work`-relative POSIX paths to the Linux container when the host is Windows; `tools/gen_font.py` skips the
+`tnum` font feature when Pillow has no libraqm. Findings from the first device build: the device build has no
+`<string.h>` (felucca-bsp `chip/libc.c` provides `memset/memcpy/memcmp`; `app.c` declares them itself), and USB audio
+is on by default (`fm1.toml` now sets `usb_audio_in/out = false`).
+
+The `.fwsc` contains JieLi SDK blobs: it is **not** committed to this repository (fm1-base LICENSING.md), and it has
+**not** been flashed or run on an FM-1. Flashing stays forbidden until each device has a verified backup and
+restore (spec 3.2).
