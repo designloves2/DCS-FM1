@@ -56,6 +56,8 @@ class Runtime:
     def _on_input(self, link: DeviceLink, ev: m.InputEvent) -> None:
         if self.learn_hook and link.uid:
             self.learn_hook(link.uid, ev)
+        if link.uid in self.engine.offline:   # it is talking again: re-evaluate now, do not drop this input
+            self.check_connections()
         with self._lock:
             self.engine.on_input(link.uid or "", ev)
 

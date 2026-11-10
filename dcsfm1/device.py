@@ -156,6 +156,13 @@ class VirtualFM1:
     def turn(self, input_id: int, delta: int) -> None:
         self._event(input_id, m.KIND_ENCODER, delta)
 
+    def tick_heartbeat(self, now: float, every: float = 1.0) -> None:
+        """Call often; sends one HEARTBEAT per `every` seconds once the Mapper accepted us."""
+        if self.session_id is None or now - getattr(self, '_hb_at', -1e9) < every:
+            return
+        self._hb_at = now
+        self.heartbeat(int(now * 1000))
+
     def heartbeat(self, uptime_ms: int) -> None:
         self._tx(m.T_HEARTBEAT, m.Heartbeat(uptime_ms, (self.seq - 1) & 0xFFFF).encode())
 

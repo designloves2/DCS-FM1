@@ -144,11 +144,21 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(self.sent, [b"PB 1\n"])
         self.t[0] = 5.0
         self.assertEqual(self.rt.check_connections(), ["A: offline (no signal)"])
-        self.devs[0].press(1)               # frame arrives, but engine is offline
-        self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.rt.check_connections(), ["A: back online"])
+        self.devs[0].press(1)               # a frame arrives: back online at once, input NOT lost
+        self.assertEqual(self.sent[-1], b"PB 1\n")
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(self.rt.check_connections(), [])
         self.devs[0].release(1)
         self.assertEqual(self.sent[-1], b"PB 0\n")
+
+    def test_heartbeat_keeps_an_idle_device_online(self):
+        self.build()
+        self.assertEqual(self.rt.run(), [])
+        for sec in range(1, 12):            # 11 idle seconds, device heartbeats every second
+            self.t[0] = float(sec)
+            self.devs[0].tick_heartbeat(self.t[0])
+            self.assertEqual(self.rt.check_connections(), [], f"dropped at {sec}s")
+        self.assertEqual(self.rt.devices.links[0].last_heartbeat.uptime_ms, 11000)
 
     def test_long_press(self):
         self.build()

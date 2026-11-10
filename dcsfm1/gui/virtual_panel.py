@@ -80,6 +80,9 @@ class VirtualPanel(QWidget):
         self.t = QTimer(self)
         self.t.timeout.connect(self._tick)
         self.t.start(33)
+        self.hb = QTimer(self)                # like the firmware: a heartbeat every second
+        self.hb.timeout.connect(lambda: self.dev.tick_heartbeat(time.monotonic()))
+        self.hb.start(250)
         self.hold = QTimer(self)
         self.hold.setSingleShot(True)
         self.hold.timeout.connect(self._long)
