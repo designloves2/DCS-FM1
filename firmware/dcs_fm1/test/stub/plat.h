@@ -24,7 +24,7 @@ int plat_sysex_send(const uint8_t *frame, uint32_t n);
 const uint8_t *plat_chip_uid(void);
 
 typedef struct { int dummy; } felucca_font_t;
-extern const felucca_font_t FONT_B, FONT_XS;
+extern const felucca_font_t FONT_B, FONT_XS, FONT_M, FONT_L;
 extern uint16_t pal[5];
 #define C_BLACK 0x0000u
 #define C_WHITE 0xFFFFu
@@ -36,5 +36,6 @@ extern uint16_t pal[5];
 void cv_begin(uint32_t w, uint32_t h, uint16_t bg);
 int32_t cv_text(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c);
 void cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
+void cv_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c);
 void cv_blit(uint32_t x, uint32_t y);
 int32_t text_w(const felucca_font_t *f, const char *s);

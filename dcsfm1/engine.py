@@ -23,11 +23,15 @@ FLAG_STALE, FLAG_BLANK = 1, 2  # DISPLAY_UPDATE flags
 
 SendDatagram = Callable[[bytes], bool]
 ShowFn = Callable[[str, m.DisplayUpdate], None]
+FocusFn = Callable[[str, int], None]
+KNOB_STEP = 0.05                 # virtual knob travel per click when the control has no output
+PERCENT_ABOVE = 1000             # outputs with a bigger range are shown as percent
 
 
 class MappingEngine:
     def __init__(self, profile: Profile, catalog: Catalog, send: SendDatagram,
                  cache: Optional[StateCache] = None, show: Optional[ShowFn] = None,
+                 focus: Optional[FocusFn] = None,
                  allow_before_sync: bool = False,
                  clock: Callable[[], float] = time.monotonic,
                  pot_interval_s: float = 0.033, rate_per_s: float = 300.0,
@@ -44,6 +48,10 @@ class MappingEngine:
         self._send = send
         self.cache = cache
         self._show = show
+        self._focus = focus
+        self._held: set = set()                 # (dev, mapping_id) buttons currently down
+        self._vpos: Dict[Tuple[str, str], float] = {}   # knob/toggle state for controls without an output
+        self._lastpos: Dict[Tuple[str, int], int] = {}
         self.allow_before_sync = allow_before_sync
         self.running = False
         self.offline: set = set()
@@ -110,6 +118,7 @@ class MappingEngine:
             return 0
         ctrl = self.catalog.controls[mp.control_id]
         self._touched[(device_id, mp.mapping_id)] = self.clock()
+        self._track(device_id, mp, itype, ev)
         try:
             if itype == "encoder":
                 return self._encoder(device_id, mp, ctrl, ev.value)
@@ -133,6 +142,24 @@ class MappingEngine:
             return False
         self._tokens -= 1
         return True
+
+    def _track(self, dev: str, mp, itype: str, ev) -> None:
+        """Local state for the big display widgets, and the FOCUS request."""
+        key = (dev, mp.mapping_id)
+        if itype == "button":
+            if ev.value == 1:
+                self._held.add(key)
+                if mp.press and mp.press.action == "TOGGLE":
+                    self._vpos[key] = 0.0 if self._vpos.get(key, 0.0) >= 0.5 else 1.0
+            elif ev.value == 0:
+                self._held.discard(key)
+        elif itype == "encoder" and ev.value:
+            d = 1 if (ev.value > 0) != mp.invert else -1
+            self._vpos[key] = max(0.0, min(1.0, self._vpos.get(key, 0.0) + d * KNOB_STEP * abs(ev.value)))
+        elif itype == "pot":
+            self._vpos[key] = max(0, min(127, ev.value)) / 127
+        if self._focus and mp.display.enabled and not (itype == "button" and ev.value == 2):
+            self._focus(dev, mp.display.page)
 
     def _encoder(self, dev, mp, ctrl, delta: int) -> int:
         if delta == 0:
@@ -220,19 +247,64 @@ class MappingEngine:
                     continue
                 ctrl = self.catalog.controls[mp.control_id]
                 value, flags = self._value_text(ctrl)
+                widget, pos, mode, unit = self._widget(dev.device_id, mp, ctrl, value, flags)
+                if widget and not (flags & FLAG_STALE) and ctrl.outputs and ctrl.outputs[0].type == "integer":
+                    value, unit = self._shown_value(ctrl, mp, value)
                 if not self._visible(dev.device_id, mp, value):
                     value, flags = "", FLAG_BLANK
                 upd = m.DisplayUpdate(
                     cfg.page,
                     (cfg.label or mp.control_id) if cfg.show_label else "",
                     value if cfg.show_value else "",
-                    cfg.unit if cfg.show_unit else "", flags)
+                    (cfg.unit or unit) if cfg.show_unit else "", flags, widget, pos, mode)
                 key = (dev.device_id, cfg.page)
                 if self._last_shown.get(key) != upd:
                     self._last_shown[key] = upd
                     self._show(dev.device_id, upd)
                     n += 1
         return n
+
+    def _raw(self, ctrl) -> Optional[Tuple[int, int]]:
+        """(value, max) of the control's first integer output, None when stale / no output."""
+        if self.cache is None or not ctrl.outputs or ctrl.outputs[0].type != "integer":
+            return None
+        v = self.cache.get(ctrl.outputs[0])
+        return None if v is None else (v, ctrl.outputs[0].max_value or 1)
+
+    def _widget(self, dev: str, mp, ctrl, value: str, flags: int):
+        """(widget, pos, mode, unit) for the big view of this mapping."""
+        key = (dev, mp.mapping_id)
+        cfg = mp.display
+        kind = {"encoder": m.W_KNOB, "pot": m.W_KNOB, "button": m.W_BUTTON}[mp.input_type]
+        if cfg.widget == "text":
+            return m.W_TEXT, 0, 0, ""
+        raw = self._raw(ctrl)
+        if kind == m.W_KNOB:
+            if raw:
+                pos = round(255 * min(raw[0], raw[1]) / raw[1])
+            elif ctrl.outputs and ctrl.outputs[0].type == "integer":     # output exists but is stale
+                pos = self._lastpos.get((dev, cfg.page), 0)
+            else:
+                pos = round(255 * self._vpos.get(key, 0.0))
+            self._lastpos[(dev, cfg.page)] = pos
+            return m.W_KNOB, pos, 0, ""
+        toggle = bool(mp.press and mp.press.action == "TOGGLE")
+        if toggle:
+            lit = (raw[0] > 0) if raw else self._vpos.get(key, 0.0) >= 0.5
+        else:
+            lit = key in self._held or bool(raw and raw[0] > 0)
+        return m.W_BUTTON, 1 if lit else 0, m.MODE_TOGGLE if toggle else m.MODE_CLICK, ""
+
+    def _shown_value(self, ctrl, mp, value: str) -> Tuple[str, str]:
+        """Pilot-friendly (text, unit): percent for the 0..65535 style ranges."""
+        raw = self._raw(ctrl)
+        if not raw:
+            return value, ""
+        if mp.input_type == "button":
+            return ("ON" if raw[0] > 0 else "OFF"), ""
+        if raw[1] >= PERCENT_ABOVE:
+            return str(round(100 * raw[0] / raw[1])), "%"
+        return str(raw[0]), ""
 
     def _visible(self, dev: str, mp, value: str) -> bool:
         """Display modes (spec 9.3): always / on_input (timed) / on_change."""

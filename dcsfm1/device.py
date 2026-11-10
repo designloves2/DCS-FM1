@@ -18,6 +18,10 @@ PROTO_MAJOR, PROTO_MINOR = 1, 0
 Send = Callable[[bytes], None]
 
 
+def plen_ok(pl: bytes) -> bool:
+    return len(pl) >= 1
+
+
 class DeviceLink:
     """Mapper side of one physical device (one port)."""
 
@@ -103,6 +107,8 @@ class VirtualFM1:
         self.seq = 0
         self.session_id: Optional[int] = None
         self.display: Dict[int, m.DisplayUpdate] = {}
+        self.focus_page: Optional[int] = None
+        self.focus_at: float = -1e9              # time.monotonic() of the last FOCUS
         self.drop_next_events = 0  # fault injection
         self.alive = True
 
@@ -128,6 +134,8 @@ class VirtualFM1:
             elif t == m.T_DISPLAY_UPDATE:
                 u = m.DisplayUpdate.decode(pl)
                 self.display[u.page] = u
+            elif t == m.T_FOCUS and plen_ok(pl):
+                self.focus_page, self.focus_at = pl[0], time.monotonic()
             elif t == m.T_PING:
                 self._tx(m.T_PONG, pl)
 

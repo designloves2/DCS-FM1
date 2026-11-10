@@ -54,7 +54,7 @@ class RuntimeE2E(unittest.TestCase):
             InputSpec("variable_step", max_value=65535, suggested_step=3200)], [OUT])
         prof = Profile("T", devices=[DeviceProfile(UID.hex(), "A", [
             Mapping("m", "encoder", 20, "KNOB", Action("INC"), Action("DEC"),
-                    display=DisplayCfg(label="BRT", unit="%"))])])
+                    display=DisplayCfg(label="BRT", unit="%", widget="text"))])])
         self.dec = ExportDecoder()
         self.rcv = ExportReceiver(self.dec, "127.0.0.1", 0, group=None)
         self.rcv.start()

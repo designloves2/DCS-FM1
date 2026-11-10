@@ -14,9 +14,12 @@ T_HELLO, T_HELLO_ACK, T_GET_CAPS, T_CAPS = 0x01, 0x02, 0x03, 0x04
 T_HELLO_REQ = 0x05  # Mapper -> Device: send HELLO now (device booted before the Mapper opened the port)
 T_INPUT_EVENT = 0x10
 T_DISPLAY_UPDATE, T_DISPLAY_BULK = 0x20, 0x21
+T_FOCUS = 0x22   # Mapper -> Device: show this page big (the input just operated)
 T_HEARTBEAT, T_STATUS, T_PING, T_PONG, T_GOODBYE = 0x30, 0x40, 0x50, 0x51, 0x60
 
 KIND_BUTTON, KIND_ENCODER, KIND_POT = 0, 1, 2
+W_TEXT, W_KNOB, W_BUTTON = 0, 1, 2     # DISPLAY_UPDATE widget
+MODE_CLICK, MODE_TOGGLE = 0, 1         # button widget mode
 LABEL_MAX, VALUE_MAX = 16, 8
 
 
@@ -115,13 +118,19 @@ class DisplayUpdate:
     value: str
     unit: str = ""
     flags: int = 0
+    widget: int = 0   # W_TEXT / W_KNOB / W_BUTTON (3 trailing bytes, only when not W_TEXT)
+    pos: int = 0      # knob position 0..255, button lit 0/1
+    mode: int = 0     # button: MODE_CLICK / MODE_TOGGLE
 
     def encode(self) -> bytes:
         lab = ellipsize(self.label, LABEL_MAX).encode("ascii")
         val = ellipsize(self.value, VALUE_MAX).encode("ascii")
         uni = ellipsize(self.unit, 4).encode("ascii")
-        return (bytes([self.page, self.flags, len(lab)]) + lab
+        base = (bytes([self.page, self.flags, len(lab)]) + lab
                 + bytes([len(val)]) + val + bytes([len(uni)]) + uni)
+        if self.widget:
+            base += bytes([self.widget, self.pos & 0xFF, self.mode])
+        return base
 
     @classmethod
     def decode(cls, b: bytes) -> "DisplayUpdate":
@@ -138,7 +147,10 @@ class DisplayUpdate:
             _need(b, i + n, "DISPLAY_UPDATE")
             out.append(b[i:i + n].decode("ascii", "replace"))
             i += n
-        return cls(page, out[0], out[1], out[2], flags)
+        widget = pos = mode = 0
+        if len(b) >= i + 3:                       # optional widget trailer
+            widget, pos, mode = b[i], b[i + 1], b[i + 2]
+        return cls(page, out[0], out[1], out[2], flags, widget, pos, mode)
 
 
 @dataclass

@@ -12,6 +12,7 @@ void *memset(void *d, int c, unsigned n);
 void *memcpy(void *d, const void *s, unsigned n);
 int memcmp(const void *a, const void *b, unsigned n);
 #endif
+#include "fastmath.h"                    /* fm_sinf / fm_cosf: the knob pointer */
 #include "dcs_proto.h"
 #include "dcs_proto.c"
 
@@ -33,6 +34,14 @@ int memcmp(const void *a, const void *b, unsigned n);
 #define NPAGES 8u                        /* rows on the 240x240 screen */
 #define ROW_H 26
 #define HEAD_H 32
+#define FOCUS_MS 3000u                   /* the operated page stays big this long (keep: gui/virtual_panel.py FOCUS_S) */
+#define BAND1_Y HEAD_H                   /* big view: 240 x 144 centre band, then a 240 x 64 band */
+#define BAND1_H 144
+#define BAND2_Y (HEAD_H + BAND1_H)
+#define BAND2_H 64
+#define W_TEXT 0
+#define W_KNOB 1
+#define W_BUTTON 2
 
 /* ---------------------------------------------------------------- state --- */
 typedef struct { uint8_t id, kind; int8_t value; uint16_t seq; } event_t;
@@ -55,9 +64,14 @@ static struct {
     int pot_last;
     uint8_t dirty_head;
     uint8_t dirty_row[NPAGES];
+    int focus;                           /* page shown big, -1 none */
+    uint32_t focus_until;
+    int view;                            /* what is on screen: -1 list, else the big page */
+    int knob_cur;                        /* animated knob position, 0..255 << 4 */
+    uint8_t dirty_b1, dirty_b2;          /* the big view's two bands */
 } g;
 
-typedef struct { uint8_t used, flags; char label[17], value[9], unit[5]; } page_t;
+typedef struct { uint8_t used, flags, widget, pos, mode; char label[17], value[9], unit[5]; } page_t;
 static page_t pages[NPAGES];
 
 static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
@@ -174,12 +188,17 @@ static void on_display(const uint8_t *p, size_t n)
     copy_str(pg.value, sizeof pg.value, p + i, vl); i += vl;
     ul = p[i++];
     if (i + ul > n) return;
-    copy_str(pg.unit, sizeof pg.unit, p + i, ul);
+    copy_str(pg.unit, sizeof pg.unit, p + i, ul); i += ul;
     pg.flags = p[1];
     pg.used = 1;
+    pg.widget = pg.pos = pg.mode = 0;
+    if (i + 3u <= n) {                                    /* optional trailer: widget, pos, mode */
+        pg.widget = p[i]; pg.pos = p[i + 1]; pg.mode = p[i + 2];
+    }
     if (p[0] < NPAGES && memcmp(&pages[p[0]], &pg, sizeof pg) != 0) {
         pages[p[0]] = pg;
         g.dirty_row[p[0]] = 1;
+        if (g.focus == p[0]) { g.dirty_b1 = 1; g.dirty_b2 = 1; }
     }
 }
 
@@ -204,6 +223,9 @@ int app_sysex(const uint8_t *p, uint32_t n)           /* the bytes between F0 an
         break;
     case DCS_T_HELLO_REQ: g.want_hello = 1; g.linked = 0; break;
     case DCS_T_GET_CAPS: g.want_caps = 1; break;
+    case DCS_T_FOCUS:
+        if (plen >= 1u && pl[0] < NPAGES) { g.focus = pl[0]; g.focus_until = plat_ms() + FOCUS_MS; }
+        break;
     case DCS_T_DISPLAY_UPDATE: on_display(pl, plen); break;
     case DCS_T_PING:
         if (plen >= 4u) { memcpy(g.pong, pl, 4); g.want_pong = 1; }
@@ -284,12 +306,139 @@ static void draw_row(uint32_t r)
     cv_blit(0, (uint32_t)(HEAD_H + (int32_t)r * ROW_H));
 }
 
+static int isqrt_i(int v) { int r = 0; while ((r + 1) * (r + 1) <= v) r++; return r; }
+
+static void fill_disc(int cx, int cy, int r, uint16_t c)
+{
+    int y;
+    for (y = -r; y <= r; y++) {
+        int h = isqrt_i(r * r - y * y);
+        cv_rect(cx - h, cy + y, 2 * h + 1, 1, c);
+    }
+}
+
+static void fill_rrect(int x, int y, int w, int h, int r, uint16_t c)
+{
+    int row;
+    for (row = 0; row < h; row++) {
+        int d = row < r ? r - row : (row >= h - r ? row - (h - r) + 1 : 0), inset = 0;
+        if (d > 0) inset = r - isqrt_i(r * r - d * d);
+        cv_rect(x + inset, y + row, w - 2 * inset, 1, c);
+    }
+}
+
+static uint16_t c_green(void) { return RGB(80, 220, 120); }
+
+/* a knob: track and filled arc (270 degrees, from lower left clockwise), cap, pointer */
+static void draw_knob(int cx, int cy, int r, int pos16, int stale)
+{
+    int deg, frac_deg = pos16 * 270 / (255 * 16);
+    uint16_t on = stale ? C_DIM : C_HI;
+    for (deg = 0; deg <= 270; deg += 3) {
+        float th = (float)(deg - 135) * 0.01745329f;           /* from straight up, clockwise */
+        int x = cx + (int)(fm_sinf(th) * (float)(r - 5) + (fm_sinf(th) >= 0 ? 0.5f : -0.5f));
+        int y = cy - (int)(fm_cosf(th) * (float)(r - 5) + (fm_cosf(th) >= 0 ? 0.5f : -0.5f));
+        cv_rect(x - 4, y - 4, 9, 9, deg <= frac_deg ? on : C_LINE);
+    }
+    fill_disc(cx, cy, r - 15, C_LINE);
+    fill_disc(cx, cy, r - 17, C_BLACK);
+    {
+        float th = (float)(frac_deg - 135) * 0.01745329f;
+        int tx = cx + (int)(fm_sinf(th) * (float)(r - 20)), ty = cy - (int)(fm_cosf(th) * (float)(r - 20));
+        int ox, oy;
+        for (ox = -1; ox <= 1; ox++)
+            for (oy = -1; oy <= 1; oy++)
+                cv_line(cx + ox, cy + oy, tx + ox, ty + oy, stale ? C_GRAY : C_WHITE);
+    }
+}
+
+static void draw_big_b1(const page_t *p, int stale)
+{
+    cv_begin(240, BAND1_H, C_BLACK);
+    if (p->widget == W_KNOB) {
+        draw_knob(120, 74, 62, g.knob_cur, stale);
+    } else {
+        int lit = p->pos && !stale, toggle = p->mode == 1;
+        uint16_t body = !lit ? C_LINE : (toggle ? c_green() : C_HI);
+        const char *word = stale ? "----" : toggle ? (p->pos ? "ON" : "OFF") : (p->pos ? "PRESS" : "READY");
+        const char *tag = toggle ? "TOGGLE" : "CLICK";
+        int w = text_w(&FONT_L, word);
+        fill_rrect(32, 6, 176, 96, 20, lit ? C_WHITE : C_GRAY);
+        fill_rrect(36, 10, 168, 88, 17, body);
+        cv_text(120 - w / 2, 36, &FONT_L, word, lit ? C_BLACK : C_GRAY);
+        fill_rrect(72, 112, 96, 24, 12, C_GRAY);
+        fill_rrect(74, 114, 92, 20, 10, C_BLACK);
+        cv_text(120 - text_w(&FONT_XS, tag) / 2, 117, &FONT_XS, tag, C_WHITE);
+    }
+    cv_blit(0, BAND1_Y);
+}
+
+static void draw_big_b2(const page_t *p, int stale)
+{
+    char v[16];
+    cv_begin(240, BAND2_H, C_BLACK);
+    if (p->widget == W_KNOB) {
+        int n = 0, w;
+        const char *s;
+        for (s = p->value; *s && n < 10; s++) v[n++] = *s;
+        if (p->unit[0] == '%' && !stale) v[n++] = '%';
+        v[n] = 0;
+        w = text_w(&FONT_L, v);
+        cv_text(120 - w / 2, 2, &FONT_L, v, stale ? C_DIM : C_HI);
+        cv_text(120 - text_w(&FONT_XS, p->label) / 2, 44, &FONT_XS, p->label, C_GRAY);
+    } else {
+        cv_text(120 - text_w(&FONT_M, p->label) / 2, 14, &FONT_M, p->label, C_HI);
+    }
+    cv_blit(0, BAND2_Y);
+}
+
 static void draw(void)
 {
     uint32_t r;
+    int link = link_ok();
     if (g.dirty_head) { g.dirty_head = 0; draw_head(); }
+    if (g.view >= 0) {
+        const page_t *p = &pages[g.view];
+        int stale = (p->flags & 1u) || !link;
+        if (g.dirty_b1) { g.dirty_b1 = 0; draw_big_b1(p, stale); }
+        if (g.dirty_b2) { g.dirty_b2 = 0; draw_big_b2(p, stale); }
+        return;
+    }
     for (r = 0; r < NPAGES; r++)
         if (g.dirty_row[r]) { g.dirty_row[r] = 0; draw_row(r); }
+}
+
+/* which page is big right now (-1: the list): the operated one for FOCUS_MS, if it has a widget */
+static int wanted_view(void)
+{
+    const page_t *p;
+    if (g.focus < 0 || (int32_t)(plat_ms() - g.focus_until) >= 0)
+        return -1;
+    p = &pages[g.focus];
+    return (p->used && p->widget && !(p->flags & 2u)) ? g.focus : -1;
+}
+
+static void update_view(void)
+{
+    int want = wanted_view(), tgt;
+    uint32_t r;
+    if (want != g.view) {                                  /* switch: repaint everything */
+        g.view = want;
+        g.dirty_head = 1;
+        g.dirty_b1 = g.dirty_b2 = 1;
+        for (r = 0; r < NPAGES; r++) g.dirty_row[r] = 1;
+        if (want >= 0) g.knob_cur = (int)pages[want].pos * 16;
+        if (want < 0) g.focus = -1;
+        return;
+    }
+    if (want >= 0 && pages[want].widget == W_KNOB) {       /* ease the pointer toward its target */
+        tgt = (int)pages[want].pos * 16;
+        if (g.knob_cur != tgt) {
+            int d = tgt - g.knob_cur;
+            g.knob_cur += (d > -16 && d < 16) ? d : d / 3;
+            g.dirty_b1 = 1;
+        }
+    }
 }
 
 /* ----------------------------------------------------------- the contract --- */
@@ -298,6 +447,8 @@ void app_init(void)
     memset(&g, 0, sizeof g);
     memset(pages, 0, sizeof pages);
     g.pot_last = -1;
+    g.focus = -1;
+    g.view = -1;
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -326,6 +477,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), r;
     input_scan();
     pump_tx();
+    update_view();
     if (now - last_head >= 500u) {                         /* link state may have timed out */
         last_head = now;
         g.dirty_head = 1;
@@ -334,6 +486,7 @@ void app_frame(void)
         last_link = link_ok();
         for (r = 0; r < NPAGES; r++)
             g.dirty_row[r] = 1;
+        g.dirty_b1 = g.dirty_b2 = 1;
     }
     if (g.btn != last_leds_b || g.keys != last_leds_k) {   /* local feedback: lit while held */
         last_leds_b = g.btn;

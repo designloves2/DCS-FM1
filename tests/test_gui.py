@@ -4,6 +4,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from dcsfm1 import messages as m
 from dcsfm1.controller import AppController
 from dcsfm1.dcsbios import catalog as cat
 from dcsfm1.dcsbios.catalog import Control, InputSpec
@@ -128,5 +129,33 @@ class VirtualPanelTests(unittest.TestCase):
         self.assertEqual(evs, [(1, 0, 1), (1, 0, 0), (20, 1, 1)])
         QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(70, 433))           # first white key: id 32
         self.assertEqual(evs[-2:], [(32, 0, 1), (32, 0, 0)])
+        w.t.stop()
+        w.close()
+
+
+class PanelFocusTests(unittest.TestCase):
+    def test_focus_shows_big_widget_then_expires(self):
+        import time
+        from PyQt6.QtWidgets import QApplication
+        from dcsfm1 import protocol as p
+        from dcsfm1.device import DeviceLink
+        from dcsfm1.gui.virtual_panel import FOCUS_S, VirtualPanel
+        app = QApplication.instance() or QApplication([])
+        box = {}
+        link = DeviceLink(lambda b: box["dev"].feed(b))
+        dev = VirtualFM1(lambda b: link.feed(b), UID)
+        box["dev"] = dev
+        dev.boot()
+        w = VirtualPanel(dev)
+        self.assertIsNone(w.focus_page())
+        link.show(m.DisplayUpdate(0, "BRT", "50", "%", 0, m.W_KNOB, 128, 0))
+        self.assertIsNone(w.focus_page())                       # not focused yet: list view
+        link.send(m.T_FOCUS, bytes([0]))
+        self.assertEqual(w.focus_page(), 0)
+        w.cur[0] = 0.0
+        w._tick()
+        self.assertGreater(w.cur[0], 0)                         # knob eases toward its target
+        dev.focus_at -= FOCUS_S + 1
+        self.assertIsNone(w.focus_page())
         w.t.stop()
         w.close()

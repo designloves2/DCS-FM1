@@ -113,7 +113,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(h.eng.on_input("bb" * 8, enc(1)), 0)
 
     def test_display_fresh_stale_and_dedupe(self):
-        h = Harness([knob_map(display=DisplayCfg(label="BRT", unit="%"))])
+        h = Harness([knob_map(display=DisplayCfg(label="BRT", unit="%", widget="text"))])
         h.eng.run()
         self.assertEqual(h.eng.refresh_displays(), 1)
         self.assertEqual((h.shown[0].label, h.shown[0].value, h.shown[0].flags), ("BRT", "42", 0))
@@ -129,7 +129,7 @@ class DisplayModeTests(unittest.TestCase):
         self.shown = []
         self.dec = ExportDecoder()
         self.dec.feed(SYNC + struct.pack("<HHH", 0x100, 2, 42)[:4] + struct.pack("<H", 42))
-        mp = knob_map(display=DisplayCfg(label="BRT", mode=mode, hold_s=2.0))
+        mp = knob_map(display=DisplayCfg(label="BRT", mode=mode, hold_s=2.0, widget="text"))
         self.eng = MappingEngine(profile(mp), make_catalog(), lambda b: True,
                                  StateCache(self.dec, stale_after_s=1e9),
                                  lambda u, d: self.shown.append(d), clock=lambda: self.t[0])
@@ -161,6 +161,91 @@ class DisplayModeTests(unittest.TestCase):
         self.build("always")
         p = profile(knob_map(display=DisplayCfg(mode="sometimes")))
         self.assertTrue(any("mode" in e for e in validate(p, make_catalog())))
+
+
+class WidgetTests(unittest.TestCase):
+    """Big display widgets for glanceable use: knob position, button state, FOCUS."""
+
+    def build(self, mappings, value=0x8000):
+        self.t = [0.0]
+        self.shown, self.focused = [], []
+        self.dec = ExportDecoder()
+        self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", value))
+        self.eng = MappingEngine(profile(*mappings), make_catalog(), lambda b: True,
+                                 StateCache(self.dec, stale_after_s=1e9),
+                                 lambda u, d: self.shown.append(d),
+                                 lambda u, p: self.focused.append(p), clock=lambda: self.t[0])
+        self.assertEqual(self.eng.run(), [])
+
+    def last(self):
+        return self.shown[-1]
+
+    def test_knob_position_and_percent(self):
+        self.build([knob_map(display=DisplayCfg(label="BRT"))])
+        self.eng.refresh_displays()
+        u = self.last()
+        self.assertEqual((u.widget, u.pos, u.value, u.unit), (m.W_KNOB, 128, "50", "%"))
+        self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", 65535))
+        self.eng.refresh_displays()
+        self.assertEqual((self.last().pos, self.last().value), (255, "100"))
+
+    def test_knob_stale_keeps_position_marks_stale(self):
+        self.build([knob_map(display=DisplayCfg(label="BRT"))])
+        self.eng.refresh_displays()
+        self.dec.last_frame_time -= 1e12                    # stream gone
+        self.eng.cache.stale_after_s = 1.0
+        self.eng.refresh_displays()
+        u = self.last()
+        self.assertEqual((u.value, u.flags & 1, u.pos), ("----", 1, 128))
+
+    def test_toggle_button_follows_dcs_state(self):
+        mp = Mapping("b", "button", 4, "SW", press=Action("TOGGLE"), display=DisplayCfg(label="MASTER ARM"))
+        self.build([mp])
+        ctrl = self.eng.catalog.controls["SW"]
+        ctrl.outputs = [OUT]                                # give the switch a state output
+        self.eng.refresh_displays()
+        u = self.last()
+        self.assertEqual((u.widget, u.mode, u.pos, u.value), (m.W_BUTTON, m.MODE_TOGGLE, 1, "ON"))
+        self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", 0))
+        self.eng.refresh_displays()
+        self.assertEqual((self.last().pos, self.last().value), (0, "OFF"))
+
+    def test_click_button_lit_only_while_held(self):
+        mp = Mapping("c", "button", 5, "PB", press=Action("PRESS"), release=Action("RELEASE"),
+                     display=DisplayCfg(label="WPN"))
+        self.build([mp])
+        self.eng.refresh_displays()
+        self.assertEqual((self.last().mode, self.last().pos), (m.MODE_CLICK, 0))
+        self.eng.on_input(DEV, m.InputEvent(5, m.KIND_BUTTON, 1, 0))
+        self.eng.refresh_displays()
+        self.assertEqual(self.last().pos, 1)
+        self.eng.on_input(DEV, m.InputEvent(5, m.KIND_BUTTON, 0, 1))
+        self.eng.refresh_displays()
+        self.assertEqual(self.last().pos, 0)
+
+    def test_focus_sent_for_operated_page_only(self):
+        a = knob_map(display=DisplayCfg(label="A", page=0))
+        b = Mapping("b", "button", 5, "PB", press=Action("PRESS"), release=Action("RELEASE"),
+                    display=DisplayCfg(label="B", page=3))
+        self.build([a, b])
+        self.eng.on_input(DEV, enc(1))
+        self.eng.on_input(DEV, m.InputEvent(5, m.KIND_BUTTON, 1, 0))
+        self.eng.on_input(DEV, enc(1, n=9))                 # unmapped: no focus
+        self.assertEqual(self.focused, [0, 3])
+
+    def test_control_without_output_uses_virtual_knob(self):
+        mp = Mapping("v", "encoder", 3, "SW", Action("INC"), Action("DEC"), display=DisplayCfg(label="X"))
+        self.build([mp])
+        for _ in range(4):
+            self.eng.on_input(DEV, enc(1))
+        self.eng.refresh_displays()
+        self.assertEqual(self.last().pos, round(255 * 0.2))
+
+    def test_widget_message_roundtrip_and_spec_example_unchanged(self):
+        u = m.DisplayUpdate(2, "BRT", "50", "%", 0, m.W_KNOB, 128, 0)
+        self.assertEqual(m.DisplayUpdate.decode(u.encode()), u)
+        old = m.DisplayUpdate(0, "INST LIGHT", "65", "%")        # no trailer: spec 7.4 bytes
+        self.assertEqual(old.encode(), bytes.fromhex("00 00 0A") + b"INST LIGHT\x0265\x01%")
 
 
 class RateLimitTests(unittest.TestCase):

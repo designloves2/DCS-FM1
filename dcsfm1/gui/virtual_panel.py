@@ -7,6 +7,7 @@ knobs: wheel or click left/right half = turn; MASTER: wheel.
 from __future__ import annotations
 
 import math
+import time
 from typing import List, Optional
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
@@ -24,6 +25,8 @@ BLACK_LABELS = ["OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", 
 BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY\nSTOP", "REC"]
 BTN_X = [499, 553, 607, 661, 714, 768]
 LONG_MS = 600
+FOCUS_S = 3.0                      # keep in step with firmware FOCUS_MS
+AMBER, DIM, GREEN = QColor('#ffb84a'), QColor('#3a3a40'), QColor('#50dc78')
 
 
 class Item:
@@ -58,6 +61,7 @@ class VirtualPanel(QWidget):
         self.down: Optional[Item] = None
         self.long_sent = False
         self.master = 0
+        self.cur: dict = {}                  # page -> displayed knob position 0..255 (animated)
         self.turned: dict = {}               # encoder id -> last direction, for a brief highlight
         self.setWindowTitle("Virtual FM-1")
         self.setMinimumSize(W // 2, H // 2)
@@ -65,7 +69,7 @@ class VirtualPanel(QWidget):
         self.setMouseTracking(False)
         self.t = QTimer(self)
         self.t.timeout.connect(self._tick)
-        self.t.start(80)
+        self.t.start(33)
         self.hold = QTimer(self)
         self.hold.setSingleShot(True)
         self.hold.timeout.connect(self._long)
@@ -133,8 +137,21 @@ class VirtualPanel(QWidget):
             self.update()
 
     def _tick(self) -> None:
-        self.turned.clear() if len(self.turned) and not self.down else None
+        if self.turned and not self.down and time.monotonic() % 0.5 < 0.04:
+            self.turned.clear()
+        for page, u in self.dev.display.items():          # ease the knob toward its target
+            if u.widget == m.W_KNOB:
+                cur = self.cur.get(page, float(u.pos))
+                self.cur[page] = cur + (u.pos - cur) * 0.35 if abs(u.pos - cur) > 0.5 else float(u.pos)
         self.update()
+
+    def focus_page(self) -> Optional[int]:
+        """The page shown big: the one just operated, for FOCUS_S seconds."""
+        d = self.dev
+        if d.focus_page is None or time.monotonic() - d.focus_at > FOCUS_S:
+            return None
+        u = d.display.get(d.focus_page)
+        return d.focus_page if u and u.widget and not (u.flags & 2) else None
 
     # ---- painting ----------------------------------------------------------------------------
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -215,6 +232,10 @@ class VirtualPanel(QWidget):
         p.setPen(QColor("#50dc78" if linked else "#999"))
         p.drawText(QRectF(box.right() - 90, box.top() + 6, 82, 16), Qt.AlignmentFlag.AlignRight,
                    "LINK" if linked else "WAITING")
+        fp = self.focus_page()
+        if fp is not None:
+            self._draw_focus(p, box, self.dev.display[fp], linked)
+            return
         rh = 20.0
         for r in range(8):
             u = self.dev.display.get(r)
@@ -232,3 +253,60 @@ class VirtualPanel(QWidget):
             txt = u.value.upper() + (" " + u.unit if u.unit else "")
             p.drawText(QRectF(box.right() - 112, y, 104, rh - 2),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, txt)
+
+    # ---- the big, glanceable views ---------------------------------------------------------------
+    def _draw_focus(self, p: QPainter, box: QRectF, u: m.DisplayUpdate, linked: bool) -> None:
+        stale = bool(u.flags & 1) or not linked
+        cx, top = box.center().x(), box.top()
+        if u.widget == m.W_KNOB:
+            self._draw_knob(p, QPointF(cx, top + 86), 54, self.cur.get(u.page, u.pos) / 255.0, stale)
+            p.setFont(self._font(34, True))
+            p.setPen(QColor("#555" if stale else "#ffb84a"))
+            txt = u.value.upper() + (u.unit if u.unit and len(u.unit) == 1 else "")
+            p.drawText(QRectF(box.left(), top + 150, box.width(), 36), Qt.AlignmentFlag.AlignCenter, txt)
+            p.setFont(self._font(11, True))
+            p.setPen(QColor("#b0b0b6"))
+            p.drawText(QRectF(box.left() + 6, top + 184, box.width() - 12, 16),
+                       Qt.AlignmentFlag.AlignCenter, u.label.upper())
+            return
+        # button
+        lit = bool(u.pos) and not stale
+        r = QRectF(cx - 70, top + 34, 140, 84)
+        p.setPen(QPen(QColor("#ddd" if lit else "#666"), 4))
+        p.setBrush(AMBER if lit and u.mode == m.MODE_CLICK else (GREEN if lit else DIM))
+        p.drawRoundedRect(r, 18, 18)
+        p.setFont(self._font(34, True))
+        p.setPen(QColor("#111" if lit else "#777"))
+        word = ("ON" if u.pos else "OFF") if u.mode == m.MODE_TOGGLE else ("PRESS" if u.pos else "READY")
+        if stale:
+            word = "----"
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, word)
+        tag = QRectF(cx - 44, top + 126, 88, 20)                       # CLICK / TOGGLE pill
+        p.setPen(QPen(QColor("#aaa"), 1.5))
+        p.setBrush(QColor("#222"))
+        p.drawRoundedRect(tag, 10, 10)
+        p.setFont(self._font(12, True))
+        p.setPen(QColor("#ddd"))
+        p.drawText(tag, Qt.AlignmentFlag.AlignCenter, "TOGGLE" if u.mode == m.MODE_TOGGLE else "CLICK")
+        p.setFont(self._font(17, True))
+        p.setPen(QColor("#ffb84a"))
+        p.drawText(QRectF(box.left() + 4, top + 154, box.width() - 8, 44),
+                   Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, u.label.upper())
+
+    def _draw_knob(self, p: QPainter, c: QPointF, r: float, frac: float, stale: bool) -> None:
+        frac = max(0.0, min(1.0, frac))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        arc = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+        p.setPen(QPen(QColor("#33333a"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawArc(arc, 225 * 16, -270 * 16)                               # empty track
+        p.setPen(QPen(QColor("#555" if stale else "#ffb84a"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        if frac > 0:
+            p.drawArc(arc, 225 * 16, int(-270 * frac * 16))               # filled part
+        p.setPen(QPen(QColor("#222"), 1))
+        p.setBrush(QColor("#17171a"))
+        p.drawEllipse(c, r - 14, r - 14)                                   # knob cap
+        th = math.radians(-135 + 270 * frac)
+        tip = QPointF(c.x() + (r - 18) * math.sin(th), c.y() - (r - 18) * math.cos(th))
+        mid = QPointF(c.x() + 8 * math.sin(th), c.y() - 8 * math.cos(th))
+        p.setPen(QPen(QColor("#777" if stale else "white"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(mid, tip)                                               # the pointer

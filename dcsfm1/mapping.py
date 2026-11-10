@@ -33,6 +33,7 @@ class DisplayCfg:
     page: int = 0
     mode: str = "always"   # always | on_input | on_change (spec 9.3)
     hold_s: float = 2.0    # on_input: how long the value stays visible
+    widget: str = "auto"   # auto (knob for encoder/pot, button for button) | text
 
 
 @dataclass

@@ -10,7 +10,7 @@
 static uint32_t t_ms, t_buttons, t_keys, t_master, t_usb = 1, t_room = 100000;
 static int32_t t_enc[NE];
 static uint8_t t_uid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
-const felucca_font_t FONT_B = {0}, FONT_XS = {0};
+const felucca_font_t FONT_B = {0}, FONT_XS = {0}, FONT_M = {0}, FONT_L = {0};
 uint16_t pal[5] = {1, 2, 3, 4, 5};
 uint32_t plat_ms(void) { return t_ms; }
 uint32_t plat_buttons(void) { return t_buttons; }
@@ -37,6 +37,7 @@ int32_t cv_text(int32_t x, int32_t y, const felucca_font_t *f, const char *s, ui
     return 0;
 }
 void cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
+void cv_line(int32_t a, int32_t b, int32_t c, int32_t d, uint16_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 void cv_blit(uint32_t x, uint32_t y) { (void)x; (void)y; }
 int32_t text_w(const felucca_font_t *f, const char *s) { (void)f; return (int32_t)strlen(s) * 6; }
 

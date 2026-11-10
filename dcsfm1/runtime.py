@@ -34,7 +34,7 @@ class Runtime:
         self.sender = sender
         self._lock = receiver.lock if receiver else contextlib.nullcontext()
         self.engine = MappingEngine(profile, catalog, sender.send,
-                                    StateCache(decoder, stale_after_s), self._show)
+                                    StateCache(decoder, stale_after_s), self._show, self._focus)
         self._by_uid: Dict[str, DeviceLink] = {}
 
     # ---- devices ---------------------------------------------------------------
@@ -58,6 +58,11 @@ class Runtime:
             self.learn_hook(link.uid, ev)
         with self._lock:
             self.engine.on_input(link.uid or "", ev)
+
+    def _focus(self, uid: str, page: int) -> None:
+        link = self._link(uid)
+        if link:
+            link.send(m.T_FOCUS, bytes([page & 0xFF]))
 
     def _show(self, uid: str, upd: m.DisplayUpdate) -> None:
         link = self._link(uid)
