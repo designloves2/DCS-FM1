@@ -1,0 +1,175 @@
+import os
+import struct
+import unittest
+
+from dcsfm1 import messages as m
+from dcsfm1.dcsbios import catalog as cat
+from dcsfm1.dcsbios.catalog import Catalog, Control, InputSpec, OutputSpec
+from dcsfm1.dcsbios.export import SYNC, ExportDecoder, StateCache
+from dcsfm1.engine import STALE_TEXT, MappingEngine
+from dcsfm1.mapping import (Action, DeviceProfile, DisplayCfg, Mapping, Profile,
+                            from_json, to_json, validate)
+
+DEV = "aa" * 8
+OUT = OutputSpec(0x100, 0xFFFF, 0, 65535, "integer")
+
+
+def make_catalog():
+    c = Catalog("T")
+    c.controls = {
+        "KNOB": Control("KNOB", "C", "dial", "knob", [
+            InputSpec("set_state", max_value=65535),
+            InputSpec("variable_step", max_value=65535, suggested_step=3200)], [OUT]),
+        "SW": Control("SW", "C", "sw", "switch", [
+            InputSpec("fixed_step"), InputSpec("action", argument="TOGGLE")]),
+        "PB": Control("PB", "C", "pb", "pushbutton", [InputSpec("set_state", max_value=1)]),
+        "RO": Control("RO", "C", "led", "output only", [], [OUT]),
+    }
+    return c
+
+
+def profile(*mappings):
+    return Profile("T", devices=[DeviceProfile(DEV, "A", list(mappings))])
+
+
+def enc(delta, n=3, seq=0):
+    return m.InputEvent(n, m.KIND_ENCODER, delta, seq)
+
+
+class Harness:
+    def __init__(self, mappings, synced=True, ok=True):
+        self.sent, self.shown = [], []
+        if len(mappings) > 1 and not any(x.input_id == 4 and x.input_type == "encoder"
+                                         for x in mappings):
+            for i, x in enumerate(mappings):
+                x.display.page = i  # one display page per mapping
+        self.dec = ExportDecoder()
+        if synced:
+            self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", 42))
+        self.eng = MappingEngine(profile(*mappings), make_catalog(),
+                                 lambda b: (self.sent.append(b), ok)[1],
+                                 StateCache(self.dec), lambda u, d: self.shown.append(d))
+
+
+def knob_map(**kw):
+    return Mapping("m1", "encoder", 3, "KNOB", Action("INC", 1), Action("DEC", 1), **kw)
+
+
+class EngineTests(unittest.TestCase):
+    def test_blocked_until_run_and_sync(self):
+        h = Harness([knob_map()], synced=False)
+        self.assertEqual(h.eng.on_input(DEV, enc(1)), 0)       # stopped
+        self.assertEqual(h.eng.run(), [])
+        self.assertEqual(h.eng.on_input(DEV, enc(1)), 0)       # not synced
+        h.dec.feed(SYNC)
+        self.assertEqual(h.eng.on_input(DEV, enc(1)), 1)
+        h.eng.stop()
+        self.assertEqual(h.eng.on_input(DEV, enc(1)), 0)
+        self.assertEqual(h.sent, [b"KNOB +3200\n"])
+
+    def test_encoder_direction_invert_count(self):
+        h = Harness([knob_map(invert=True)])
+        h.eng.run()
+        h.eng.on_input(DEV, enc(2))
+        h.eng.on_input(DEV, enc(-1))
+        self.assertEqual(h.sent, [b"KNOB -6400\n", b"KNOB +3200\n"])
+
+    def test_fixed_step_toggle_press_release(self):
+        h = Harness([
+            Mapping("a", "encoder", 3, "SW", Action("INC"), Action("DEC")),
+            Mapping("b", "button", 4, "SW", press=Action("TOGGLE")),
+            Mapping("c", "button", 5, "PB", press=Action("PRESS"), release=Action("RELEASE"))])
+        h.eng.run()
+        h.eng.on_input(DEV, enc(3))
+        h.eng.on_input(DEV, m.InputEvent(4, m.KIND_BUTTON, 1, 1))
+        h.eng.on_input(DEV, m.InputEvent(4, m.KIND_BUTTON, 0, 2))   # no release action
+        h.eng.on_input(DEV, m.InputEvent(5, m.KIND_BUTTON, 1, 3))
+        h.eng.on_input(DEV, m.InputEvent(5, m.KIND_BUTTON, 0, 4))
+        self.assertEqual(h.sent, [b"SW INC\n"] * 3 + [b"SW TOGGLE\n", b"PB 1\n", b"PB 0\n"])
+
+    def test_pot_and_cycle(self):
+        h = Harness([
+            Mapping("p", "pot", 30, "KNOB"),
+            Mapping("c", "button", 6, "KNOB", press=Action("CYCLE", values=[0, 100, 200]))])
+        h.eng.run()
+        h.eng.on_input(DEV, m.InputEvent(30, m.KIND_POT, 127, 0))
+        h.eng.on_input(DEV, m.InputEvent(30, m.KIND_POT, 0, 1))
+        for _ in range(4):
+            h.eng.on_input(DEV, m.InputEvent(6, m.KIND_BUTTON, 1, 2))
+        self.assertEqual(h.sent, [b"KNOB 65535\n", b"KNOB 0\n", b"KNOB 0\n",
+                                  b"KNOB 100\n", b"KNOB 200\n", b"KNOB 0\n"])
+
+    def test_send_failure_not_counted_as_success(self):
+        h = Harness([knob_map()], ok=False)
+        h.eng.run()
+        self.assertEqual(h.eng.on_input(DEV, enc(1)), 0)
+        self.assertEqual(h.eng.sent, 0)
+
+    def test_unmapped_input_ignored(self):
+        h = Harness([knob_map()])
+        h.eng.run()
+        self.assertEqual(h.eng.on_input(DEV, enc(1, n=9)), 0)
+        self.assertEqual(h.eng.on_input("bb" * 8, enc(1)), 0)
+
+    def test_display_fresh_stale_and_dedupe(self):
+        h = Harness([knob_map(display=DisplayCfg(label="BRT", unit="%"))])
+        h.eng.run()
+        self.assertEqual(h.eng.refresh_displays(), 1)
+        self.assertEqual((h.shown[0].label, h.shown[0].value, h.shown[0].flags), ("BRT", "42", 0))
+        self.assertEqual(h.eng.refresh_displays(), 0)           # unchanged
+        h.dec.last_frame_time -= 10                              # stream went quiet
+        self.assertEqual(h.eng.refresh_displays(), 1)
+        self.assertEqual((h.shown[-1].value, h.shown[-1].flags), (STALE_TEXT, 1))
+
+
+class ValidationTests(unittest.TestCase):
+    def test_errors_block_run(self):
+        bad = [
+            Mapping("a", "encoder", 1, "NOPE", Action("INC")),
+            Mapping("b", "encoder", 2, "RO", Action("INC")),
+            Mapping("c", "button", 3, "PB", press=Action("TOGGLE")),
+            Mapping("d", "encoder", 4, "KNOB", Action("INC", 0)),
+            Mapping("e", "button", 5, "PB", press=Action("SET", value=7)),
+            Mapping("f", "encoder", 4, "KNOB", Action("INC")),
+            Mapping("g", "encoder", 6, "KNOB"),
+        ]
+        h = Harness(bad)
+        errs = h.eng.run()
+        self.assertGreaterEqual(len(errs), 7, errs)
+        self.assertFalse(h.eng.running)
+
+    def test_disconnected_device(self):
+        h = Harness([knob_map()])
+        self.assertTrue(h.eng.run(connected=set()))
+
+    def test_duplicate_display_page(self):
+        errs = validate(profile(knob_map(),
+                                Mapping("z", "button", 9, "PB", press=Action("PRESS"))),
+                        make_catalog())
+        self.assertTrue(any("page" in e for e in errs))
+
+    def test_json_roundtrip(self):
+        p = profile(knob_map(invert=True, display=DisplayCfg(label="BRT", page=2)))
+        self.assertEqual(from_json(to_json(p)), p)
+        with self.assertRaises(ValueError):
+            from_json('{"schema_version": "9.9", "profile_name": "x"}')
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(cat.json_dir(), "FA-18C_hornet.json")),
+                         "DCS-BIOS not installed")
+    def test_real_hornet_controls_resolve(self):
+        c = cat.load_module("FA-18C_hornet")
+        step = next(x for x in c.controls.values()
+                    if any(i.interface == "variable_step" for i in x.inputs))
+        fixed = next(x for x in c.controls.values()
+                     if any(i.interface == "fixed_step" for i in x.inputs)
+                     and not any(i.interface == "variable_step" for i in x.inputs))
+        p = profile(
+            Mapping("a", "encoder", 1, step.identifier, Action("INC"), Action("DEC"),
+                    display=DisplayCfg(page=0)),
+            Mapping("b", "encoder", 2, fixed.identifier, Action("INC"), Action("DEC"),
+                    display=DisplayCfg(page=1)))
+        self.assertEqual(validate(p, c), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

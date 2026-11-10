@@ -765,11 +765,19 @@ USB-MIDI(class-compliant)를 기본 전송 방식으로 확정한다. SysEx 프�
 프레임:
 
 ```
-F0 7D 44 43 53 <type> <len_lo> <len_hi> <payload…> <crc8> F7
+F0 7D 44 43 53 <type> <len_lo7> <len_hi7> <packed(payload + crc8)> F7
 ```
 
+**7비트 규칙 (ADR-012)**: MIDI SysEx의 F0~F7 사이 모든 바이트는 0x00~0x7F여야 한다. 따라서 아래 §7.4의 payload 표는 *논리(raw) 바이트* 정의이며, 전송 시 다음과 같이 인코딩한다.
+
+- `type`은 0x00~0x7F. `len`은 raw payload 길이(0..512)를 14비트로 보고 `len_lo7 = len & 0x7F`, `len_hi7 = len >> 7`.
+- CRC-8: 다항식 0x07, 초기값 0, 반사 없음(CRC-8/SMBUS). 입력은 `type, len_lo7, len_hi7, raw payload`.
+- `packed`: (raw payload + crc8)을 7바이트 단위로 나누어, 그룹마다 MSB 모음 1바이트(bit i = i번째 바이트의 bit7) 뒤에 각 바이트의 하위 7비트를 이어 붙인다.
+- 참조 구현: `dcsfm1/protocol.py`, 테스트: `tests/test_protocol.py`.
+- 아래 §7.4의 예시 hex는 raw 기준 논리 표기이며 실제 전송 바이트와 다르다.
+
 - `7D`는 비상업/교육용 SysEx ID다. fm1-base 화면 리더 등 다른 FM-1 SysEx와 구분하기 위해 서브ID `44 43 53`("DCS")을 둔다.
-- `type` 1바이트, `len`은 payload 길이(little-endian, 최대 512), `crc8`은 type/len/payload 전체에 대한 CRC-8.
+- `type` 1바이트, `len`은 payload 길이(최대 512, 7비트 2바이트), `crc8`은 type/len/payload 전체에 대한 CRC-8. 인코딩 상세는 아래 7비트 규칙 참조.
 - USB Serial/CDC 또는 HID는 USB-MIDI로 요구 성능을 낼 수 없음이 확인될 때만 폴백으로 검토한다. 폴백 시에도 프레임 구조는 유지한다.
 
 ## 7.2 프로토콜 요구사항
@@ -1702,6 +1710,7 @@ Mapper는 기존 UFC/DDI와 같은 DCS-BIOS export 스트림을 함께 수신할
 | ADR-009 | STOCK/DCS 전환은 재플래시 | 부팅 메뉴 근거 없음. 프리셋/샘플 포맷 비호환 | §4.1 |
 | ADR-010 | DCS-BIOS 카탈로그는 폴백 포함 | `doc/json`은 설치 시 생성되며 부재 가능 | §5.3 |
 | ADR-011 | 백업/복구 도구를 별도 구성요소로 분리 | Flash 쓰기 리스크를 앱/Mapper에서 완전히 격리. 장치별 백업 검증 전까지 배포 차단 가능 | §2.1 D, §16, §12.5 |
+| ADR-012 | SysEx 프레임을 7비트 클린으로 인코딩, CRC-8 다항식 0x07 확정 | MIDI SysEx 데이터 바이트는 bit7=0이어야 하며 8비트 값(len_hi, crc8, flash_uid 등)이 드라이버에서 깨질 수 있음. 7바이트당 MSB 1바이트 패킹(오버헤드 약 14%) | §7.1, §7.4 |
 
 ## 19.1 개정 이력
 
@@ -1710,5 +1719,6 @@ Mapper는 기존 UFC/DDI와 같은 DCS-BIOS export 스트림을 함께 수신할
 | 0.2.0 | - | 공개 자료 조사 반영 초안 |
 | 0.3.0 | 2026-11 | 베이스/프로토콜/Flash 범위/화면 v1 확정, 백업·복구 도구를 별도 구성요소로 분리, Phase를 P0~P6으로 재구성, 사실 정정 |
 | 0.3.1 | 2026-11 | §14.5 토큰/세션 효율 규칙 추가(계약 동결·부분 읽기·에뮬레이터 게이트·테스트 우선), P0 게이트에 화면 레이아웃 동결 포함 |
+| 0.3.2 | 2026-11 | ADR-012: SysEx 7비트 인코딩, CRC-8 다항식 확정 |
 
 **명세서 종료**
