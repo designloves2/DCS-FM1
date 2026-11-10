@@ -10,6 +10,7 @@ from .dcsbios.catalog import Catalog, Control
 SCHEMA_VERSION = "1.0"
 ACTIONS = {"INC", "DEC", "TOGGLE", "SET", "PRESS", "RELEASE", "CYCLE"}
 INPUT_TYPES = {"button", "encoder", "pot"}
+DISPLAY_MODES = {"always", "on_input", "on_change"}
 
 
 @dataclass
@@ -30,6 +31,8 @@ class DisplayCfg:
     label: str = ""   # short label; defaults to control id
     unit: str = ""
     page: int = 0
+    mode: str = "always"   # always | on_input | on_change (spec 9.3)
+    hold_s: float = 2.0    # on_input: how long the value stays visible
 
 
 @dataclass
@@ -154,6 +157,8 @@ def validate(profile: Profile, catalog: Catalog,
             if key in seen:
                 errs.append(f"{w}: input already mapped by {seen[key]} (duplicate)")
             seen[key] = m.mapping_id
+            if m.display.mode not in DISPLAY_MODES:
+                errs.append(f"{w}: unknown display mode {m.display.mode!r}")
             if m.display.enabled:
                 pk = (dev.device_id, "page", m.display.page)
                 if pk in seen:

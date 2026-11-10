@@ -19,6 +19,7 @@ from .mapping import Action, Mapping, Profile, ResolveError, resolve, validate
 log = logging.getLogger(__name__)
 MAX_FIXED_STEPS_PER_EVENT = 8
 STALE_TEXT = "----"
+FLAG_STALE, FLAG_BLANK = 1, 2  # DISPLAY_UPDATE flags
 
 SendDatagram = Callable[[bytes], bool]
 ShowFn = Callable[[str, m.DisplayUpdate], None]
@@ -53,6 +54,9 @@ class MappingEngine:
         self._cycle: Dict[Tuple[str, str], int] = {}
         self._last_shown: Dict[Tuple[str, int], m.DisplayUpdate] = {}
         self.log: List[str] = []
+        self._touched: Dict[Tuple[str, str], float] = {}
+        self._baseline: Dict[Tuple[str, str], str] = {}
+        self._changed: set = set()
 
     # ---- RUN / STOP -----------------------------------------------------------
     def run(self, connected: Optional[set] = None) -> List[str]:
@@ -63,6 +67,9 @@ class MappingEngine:
         self._index = {(d.device_id, mp.input_type, mp.input_id): mp
                        for d in self.profile.devices for mp in d.mappings}
         self._last_shown.clear()
+        self._baseline.clear()
+        self._changed.clear()
+        self._touched.clear()
         self.running = True
         return []
 
@@ -102,6 +109,7 @@ class MappingEngine:
         if mp is None:
             return 0
         ctrl = self.catalog.controls[mp.control_id]
+        self._touched[(device_id, mp.mapping_id)] = self.clock()
         try:
             if itype == "encoder":
                 return self._encoder(device_id, mp, ctrl, ev.value)
@@ -212,6 +220,8 @@ class MappingEngine:
                     continue
                 ctrl = self.catalog.controls[mp.control_id]
                 value, flags = self._value_text(ctrl)
+                if not self._visible(dev.device_id, mp, value):
+                    value, flags = "", FLAG_BLANK
                 upd = m.DisplayUpdate(
                     cfg.page,
                     (cfg.label or mp.control_id) if cfg.show_label else "",
@@ -223,6 +233,23 @@ class MappingEngine:
                     self._show(dev.device_id, upd)
                     n += 1
         return n
+
+    def _visible(self, dev: str, mp, value: str) -> bool:
+        """Display modes (spec 9.3): always / on_input (timed) / on_change."""
+        cfg = mp.display
+        key = (dev, mp.mapping_id)
+        if cfg.mode == "on_input":
+            t = self._touched.get(key)
+            return t is not None and self.clock() - t <= cfg.hold_s
+        if cfg.mode == "on_change":
+            if key in self._changed:
+                return True
+            base = self._baseline.setdefault(key, value)
+            if value != base and value != STALE_TEXT:
+                self._changed.add(key)
+                return True
+            return False
+        return True
 
     def _value_text(self, ctrl) -> Tuple[str, int]:
         if self.cache is None or not ctrl.outputs:

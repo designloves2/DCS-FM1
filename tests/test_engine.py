@@ -123,6 +123,46 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((h.shown[-1].value, h.shown[-1].flags), (STALE_TEXT, 1))
 
 
+class DisplayModeTests(unittest.TestCase):
+    def build(self, mode):
+        self.t = [0.0]
+        self.shown = []
+        self.dec = ExportDecoder()
+        self.dec.feed(SYNC + struct.pack("<HHH", 0x100, 2, 42)[:4] + struct.pack("<H", 42))
+        mp = knob_map(display=DisplayCfg(label="BRT", mode=mode, hold_s=2.0))
+        self.eng = MappingEngine(profile(mp), make_catalog(), lambda b: True,
+                                 StateCache(self.dec, stale_after_s=1e9),
+                                 lambda u, d: self.shown.append(d), clock=lambda: self.t[0])
+        self.assertEqual(self.eng.run(), [])
+
+    def test_on_input_shows_then_blanks(self):
+        self.build("on_input")
+        self.eng.refresh_displays()
+        self.assertEqual((self.shown[-1].value, self.shown[-1].flags), ("", 2))
+        self.eng.on_input(DEV, enc(1))
+        self.eng.refresh_displays()
+        self.assertEqual((self.shown[-1].value, self.shown[-1].flags), ("42", 0))
+        self.t[0] = 3.0
+        self.eng.refresh_displays()
+        self.assertEqual(self.shown[-1].flags, 2)
+
+    def test_on_change_waits_for_change(self):
+        self.build("on_change")
+        self.eng.refresh_displays()
+        self.assertEqual(self.shown[-1].flags, 2)
+        self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", 50))
+        self.eng.refresh_displays()
+        self.assertEqual(self.shown[-1].value, "50")
+        self.dec.feed(SYNC + struct.pack("<HH", 0x100, 2) + struct.pack("<H", 42))
+        self.eng.refresh_displays()
+        self.assertEqual(self.shown[-1].value, "42")       # stays visible once changed
+
+    def test_bad_mode_rejected(self):
+        self.build("always")
+        p = profile(knob_map(display=DisplayCfg(mode="sometimes")))
+        self.assertTrue(any("mode" in e for e in validate(p, make_catalog())))
+
+
 class RateLimitTests(unittest.TestCase):
     def build(self, mappings, **kw):
         self.t = [0.0]
