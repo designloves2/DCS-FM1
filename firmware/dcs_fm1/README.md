@@ -47,3 +47,11 @@ python -m unittest tests.test_firmware_logic
 - `flash_uid` in HELLO is the 16-byte `plat_chip_uid()` folded to 8 bytes (XOR). If the platform returns no UID the
   fold is all zero and the Mapper treats two such devices as an identity conflict (safe, but unusable).
 - The device keeps no settings and never writes flash (ADR-003).
+
+## Device (.fwsc) build: blocked on this PC
+
+fm1-base's `tools/build.py` runs the JieLi pi32v2 toolchain, which is **Linux x86-64 only** (`JIELI_TOOLCHAIN`;
+on Windows/macOS every tool runs in a linux/amd64 container via Docker). Checked 2026-11-10: WSL is not running
+(`wsl --status` -> 0x80070422), Docker is not installed. The build also reads three files from a JieLi AC79 SDK
+checkout (`uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin`; `$AC79_SDK`). Not downloaded: nothing could run it here.
+Options: enable WSL2 or install Docker (system changes, user's call), use a Linux machine, or build in CI.
