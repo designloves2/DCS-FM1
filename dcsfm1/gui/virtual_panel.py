@@ -259,15 +259,15 @@ class VirtualPanel(QWidget):
         stale = bool(u.flags & 1) or not linked
         cx, top = box.center().x(), box.top()
         if u.widget == m.W_KNOB:
-            self._draw_knob(p, QPointF(cx, top + 86), 54, self.cur.get(u.page, u.pos) / 255.0, stale)
-            p.setFont(self._font(34, True))
+            self._draw_knob(p, QPointF(cx, top + 76), 48, self.cur.get(u.page, u.pos) / 255.0, stale)
+            p.setFont(self._font(30, True))
             p.setPen(QColor("#555" if stale else "#ffb84a"))
             txt = u.value.upper() + (u.unit if u.unit and len(u.unit) == 1 else "")
-            p.drawText(QRectF(box.left(), top + 150, box.width(), 36), Qt.AlignmentFlag.AlignCenter, txt)
-            p.setFont(self._font(11, True))
-            p.setPen(QColor("#b0b0b6"))
-            p.drawText(QRectF(box.left() + 6, top + 184, box.width() - 12, 16),
-                       Qt.AlignmentFlag.AlignCenter, u.label.upper())
+            p.drawText(QRectF(box.left(), top + 128, box.width(), 34), Qt.AlignmentFlag.AlignCenter, txt)
+            p.setFont(self._font(17, True))
+            p.setPen(QColor("white"))
+            p.drawText(QRectF(box.left() + 4, top + 162, box.width() - 8, 36),
+                       Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, u.label.upper())
             return
         # button
         lit = bool(u.pos) and not stale

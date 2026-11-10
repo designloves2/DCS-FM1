@@ -384,8 +384,8 @@ static void draw_big_b2(const page_t *p, int stale)
         if (p->unit[0] == '%' && !stale) v[n++] = '%';
         v[n] = 0;
         w = text_w(&FONT_L, v);
-        cv_text(120 - w / 2, 2, &FONT_L, v, stale ? C_DIM : C_HI);
-        cv_text(120 - text_w(&FONT_XS, p->label) / 2, 44, &FONT_XS, p->label, C_GRAY);
+        cv_text(120 - w / 2, 0, &FONT_L, v, stale ? C_DIM : C_HI);                    /* the value, big */
+        cv_text(120 - text_w(&FONT_M, p->label) / 2, 36, &FONT_M, p->label, C_WHITE);  /* the function, big too */
     } else {
         cv_text(120 - text_w(&FONT_M, p->label) / 2, 14, &FONT_M, p->label, C_HI);
     }
