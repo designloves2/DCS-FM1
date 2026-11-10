@@ -91,6 +91,7 @@ class EngineTests(unittest.TestCase):
         h = Harness([
             Mapping("p", "pot", 30, "KNOB"),
             Mapping("c", "button", 6, "KNOB", press=Action("CYCLE", values=[0, 100, 200]))])
+        h.eng.pot_interval_s = 0  # throttling is covered in RateLimitTests
         h.eng.run()
         h.eng.on_input(DEV, m.InputEvent(30, m.KIND_POT, 127, 0))
         h.eng.on_input(DEV, m.InputEvent(30, m.KIND_POT, 0, 1))
@@ -120,6 +121,46 @@ class EngineTests(unittest.TestCase):
         h.dec.last_frame_time -= 10                              # stream went quiet
         self.assertEqual(h.eng.refresh_displays(), 1)
         self.assertEqual((h.shown[-1].value, h.shown[-1].flags), (STALE_TEXT, 1))
+
+
+class RateLimitTests(unittest.TestCase):
+    def build(self, mappings, **kw):
+        self.t = [0.0]
+        self.sent = []
+        dec = ExportDecoder()
+        dec.feed(SYNC)
+        self.eng = MappingEngine(profile(*mappings), make_catalog(),
+                                 lambda b: (self.sent.append(b), True)[1],
+                                 StateCache(dec), None, clock=lambda: self.t[0], **kw)
+        self.assertEqual(self.eng.run(), [])
+
+    def test_pot_throttled_latest_value_wins(self):
+        self.build([Mapping("p", "pot", 30, "KNOB")])
+        for v in (10, 20, 30, 127):
+            self.eng.on_input(DEV, m.InputEvent(30, m.KIND_POT, v, 0))
+            self.t[0] += 0.005
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.eng.flush_pending(), 0)      # interval not elapsed
+        self.t[0] += 0.05
+        self.assertEqual(self.eng.flush_pending(), 1)
+        self.assertEqual(self.sent[-1], b"KNOB 65535\n")   # newest, not 20/30
+        self.assertEqual(self.eng.flush_pending(), 0)
+
+    def test_encoder_burst_limited_buttons_never(self):
+        self.build([knob_map(), Mapping("b", "button", 6, "PB", press=Action("PRESS"),
+                                        release=Action("RELEASE"),
+                                        display=DisplayCfg(page=1))],
+                   rate_per_s=10, burst=5)
+        for _ in range(50):
+            self.eng.on_input(DEV, enc(1))
+        self.assertEqual(len(self.sent), 5)
+        self.assertEqual(self.eng.throttled, 45)
+        for _ in range(20):
+            self.eng.on_input(DEV, m.InputEvent(6, m.KIND_BUTTON, 1, 0))
+            self.eng.on_input(DEV, m.InputEvent(6, m.KIND_BUTTON, 0, 0))
+        self.assertEqual(len(self.sent), 45)               # every press/release sent
+        self.t[0] += 1.0                                    # bucket refills
+        self.assertEqual(self.eng.on_input(DEV, enc(1)), 1)
 
 
 class ValidationTests(unittest.TestCase):

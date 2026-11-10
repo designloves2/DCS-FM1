@@ -6,6 +6,7 @@ MIDI port. Sessions are keyed by flash_uid (ADR-006), never by port index.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Callable, Dict, List, Optional
 
 from . import messages as m
@@ -33,6 +34,8 @@ class DeviceLink:
         self.last_heartbeat: Optional[m.Heartbeat] = None
         self.last_status: Optional[m.Status] = None
         self.closed = False
+        self.clock: Callable[[], float] = time.monotonic
+        self.last_rx: float = self.clock()
 
     @property
     def uid(self) -> Optional[str]:
@@ -43,6 +46,7 @@ class DeviceLink:
 
     def feed(self, data: bytes) -> None:
         for t, pl in self.parser.feed(data):
+            self.last_rx = self.clock()
             try:
                 self._dispatch(t, pl)
             except m.MessageError as e:

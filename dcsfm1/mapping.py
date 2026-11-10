@@ -42,6 +42,7 @@ class Mapping:
     counterclockwise: Optional[Action] = None
     press: Optional[Action] = None
     release: Optional[Action] = None
+    long_press: Optional[Action] = None
     invert: bool = False
     display: DisplayCfg = field(default_factory=DisplayCfg)
 
@@ -90,6 +91,7 @@ def from_json(text: str) -> Profile:
                 clockwise=_act(m.get("clockwise")),
                 counterclockwise=_act(m.get("counterclockwise")),
                 press=_act(m.get("press")), release=_act(m.get("release")),
+                long_press=_act(m.get("long_press")),
                 invert=m.get("invert", False),
                 display=DisplayCfg(**m.get("display", {}))))
         devs.append(DeviceProfile(d["device_id"], d.get("alias", ""), ms))
@@ -161,7 +163,7 @@ def validate(profile: Profile, catalog: Catalog,
             if ctrl is None:
                 errs.append(f"{w}: control {m.control_id!r} not in catalog")
                 continue
-            for name in ("clockwise", "counterclockwise", "press", "release"):
+            for name in ("clockwise", "counterclockwise", "press", "release", "long_press"):
                 act: Optional[Action] = getattr(m, name)
                 if act is None:
                     continue
@@ -183,7 +185,7 @@ def validate(profile: Profile, catalog: Catalog,
                     errs.append(f"{w}.{name}: {e}")
             if m.input_type == "encoder" and not (m.clockwise or m.counterclockwise):
                 errs.append(f"{w}: encoder has no action")
-            if m.input_type == "button" and not (m.press or m.release):
+            if m.input_type == "button" and not (m.press or m.release or m.long_press):
                 errs.append(f"{w}: button has no action")
             if m.input_type == "pot" and "set_state" not in {i.interface for i in ctrl.inputs}:
                 errs.append(f"{w}: pot needs a set_state control")

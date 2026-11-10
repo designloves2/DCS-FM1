@@ -27,7 +27,17 @@ ShowFn = Callable[[str, m.DisplayUpdate], None]
 class MappingEngine:
     def __init__(self, profile: Profile, catalog: Catalog, send: SendDatagram,
                  cache: Optional[StateCache] = None, show: Optional[ShowFn] = None,
-                 allow_before_sync: bool = False) -> None:
+                 allow_before_sync: bool = False,
+                 clock: Callable[[], float] = time.monotonic,
+                 pot_interval_s: float = 0.033, rate_per_s: float = 300.0,
+                 burst: int = 60) -> None:
+        self.clock = clock
+        self.pot_interval_s = pot_interval_s
+        self.rate_per_s, self.burst = rate_per_s, burst
+        self._tokens, self._tok_t = float(burst), clock()
+        self.throttled = 0
+        self._pot_last: Dict[Tuple[str, str], float] = {}
+        self._pot_pending: Dict[Tuple[str, str], Tuple[object, object, int]] = {}
         self.profile = profile
         self.catalog = catalog
         self._send = send
@@ -35,6 +45,7 @@ class MappingEngine:
         self._show = show
         self.allow_before_sync = allow_before_sync
         self.running = False
+        self.offline: set = set()
         self.sent = 0
         self.rejected = 0
         self.blocked = 0
@@ -58,6 +69,15 @@ class MappingEngine:
     def stop(self) -> None:
         self.running = False
 
+    def set_offline(self, device_id: str, offline: bool) -> None:
+        """Offline devices get no input handling and no display traffic (spec 10.1)."""
+        if offline:
+            self.offline.add(device_id)
+        else:
+            self.offline.discard(device_id)
+            for k in [k for k in self._last_shown if k[0] == device_id]:
+                del self._last_shown[k]  # repaint everything on reconnect
+
     def synced(self) -> bool:
         if self.allow_before_sync or self.cache is None:
             return True
@@ -67,6 +87,9 @@ class MappingEngine:
     def on_input(self, device_id: str, ev: m.InputEvent) -> int:
         """Returns the number of datagrams sent for this event."""
         if not self.running:
+            self.blocked += 1
+            return 0
+        if device_id in self.offline:
             self.blocked += 1
             return 0
         if not self.synced():
@@ -83,16 +106,30 @@ class MappingEngine:
             if itype == "encoder":
                 return self._encoder(device_id, mp, ctrl, ev.value)
             if itype == "button":
-                act = mp.press if ev.value == 1 else mp.release if ev.value == 0 else None
+                act = {1: mp.press, 0: mp.release, 2: mp.long_press}.get(ev.value)
                 return self._do(device_id, mp, ctrl, act, 1) if act else 0
-            return self._pot(mp, ctrl, ev.value)
+            return self._pot(device_id, mp, ctrl, ev.value)
         except (ResolveError, CommandError) as e:
             self.rejected += 1
             self._note(f"{mp.mapping_id}: rejected: {e}")
             return 0
 
+    def _take_token(self) -> bool:
+        """Token bucket for continuous inputs. Button press/release/long-press
+        never go through it: dropping a RELEASE could leave a switch stuck."""
+        now = self.clock()
+        self._tokens = min(self.burst, self._tokens + (now - self._tok_t) * self.rate_per_s)
+        self._tok_t = now
+        if self._tokens < 1:
+            self.throttled += 1
+            return False
+        self._tokens -= 1
+        return True
+
     def _encoder(self, dev, mp, ctrl, delta: int) -> int:
         if delta == 0:
+            return 0
+        if not self._take_token():
             return 0
         cw = (delta > 0) != mp.invert
         act = mp.clockwise if cw else mp.counterclockwise
@@ -112,12 +149,44 @@ class MappingEngine:
             return sum(self._emit(ctrl, iface, arg) for _ in range(n))
         return self._emit(ctrl, iface, arg)
 
-    def _pot(self, mp, ctrl, value: int) -> int:
+    def _pot(self, dev, mp, ctrl, value: int) -> int:
+        """Pots stream values; send at most one per pot_interval_s and keep the
+        newest in a pending slot that flush_pending() delivers later."""
+        key = (dev, mp.mapping_id)
+        now = self.clock()
+        if now - self._pot_last.get(key, -1e9) < self.pot_interval_s:
+            self._pot_pending[key] = (mp, ctrl, value)
+            self.throttled += 1
+            return 0
+        self._pot_pending.pop(key, None)
+        self._pot_last[key] = now
+        return self._send_pot(mp, ctrl, value)
+
+    def _send_pot(self, mp, ctrl, value: int) -> int:
         sm = next(i for i in ctrl.inputs if i.interface == "set_state")
         v = max(0, min(127, value))
         if mp.invert:
             v = 127 - v
         return self._emit(ctrl, "set_state", round(v / 127 * (sm.max_value or 0)))
+
+    def flush_pending(self) -> int:
+        """Deliver the latest throttled pot values once their interval elapsed."""
+        if not self.running:
+            self._pot_pending.clear()
+            return 0
+        now, n = self.clock(), 0
+        for key, (mp, ctrl, value) in list(self._pot_pending.items()):
+            if key[0] in self.offline:
+                del self._pot_pending[key]
+            elif now - self._pot_last.get(key, -1e9) >= self.pot_interval_s:
+                del self._pot_pending[key]
+                self._pot_last[key] = now
+                try:
+                    n += self._send_pot(mp, ctrl, value)
+                except CommandError as e:
+                    self.rejected += 1
+                    self._note(f"{mp.mapping_id}: rejected: {e}")
+        return n
 
     def _emit(self, ctrl, iface: str, arg) -> int:
         dg = build_command(ctrl, iface, arg)
@@ -135,6 +204,8 @@ class MappingEngine:
             return 0
         n = 0
         for dev in self.profile.devices:
+            if dev.device_id in self.offline:
+                continue
             for mp in dev.mappings:
                 cfg = mp.display
                 if not cfg.enabled:
