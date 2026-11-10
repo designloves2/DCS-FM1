@@ -104,3 +104,29 @@ class ControllerFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VirtualPanelTests(unittest.TestCase):
+    def test_mouse_makes_firmware_events(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QApplication
+        from dcsfm1.device import DeviceLink
+        from dcsfm1.gui.virtual_panel import VirtualPanel
+        app = QApplication.instance() or QApplication([])
+        evs = []
+        box = {}
+        link = DeviceLink(lambda b: box["dev"].feed(b), lambda d, e: evs.append((e.input_id, e.kind, e.value)))
+        dev = VirtualFM1(lambda b: link.feed(b), UID)
+        box["dev"] = dev
+        dev.boot()
+        w = VirtualPanel(dev)
+        w.resize(870, 520)                       # scale 1: design coordinates = pixels
+        w.show()
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(499, 179))          # FX = button 1
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(166 + 12, 83))      # SELECT right half
+        self.assertEqual(evs, [(1, 0, 1), (1, 0, 0), (20, 1, 1)])
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(70, 433))           # first white key: id 32
+        self.assertEqual(evs[-2:], [(32, 0, 1), (32, 0, 0)])
+        w.t.stop()
+        w.close()

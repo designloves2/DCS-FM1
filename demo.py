@@ -11,9 +11,8 @@ import socket
 import struct
 import sys
 
-from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtWidgets import (QApplication, QGridLayout, QLabel, QPushButton, QSlider,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QApplication
 
 from dcsfm1 import messages as m
 from dcsfm1.controller import AppController
@@ -21,6 +20,7 @@ from dcsfm1.dcsbios.catalog import Control
 from dcsfm1.dcsbios.export import SYNC
 from dcsfm1.device import VirtualFM1
 from dcsfm1.gui.main_window import MainWindow, apply_dark
+from dcsfm1.gui.virtual_panel import VirtualPanel
 from dcsfm1.mapping import Action, Mapping
 
 UID = bytes.fromhex("a1b2c3d4e5f60718")
@@ -86,59 +86,6 @@ class FakeDcsBios:
             self.tx.sendto(bytes(out[i:i + 1200]), ("127.0.0.1", self.export_port))
 
 
-class VirtualPanel(QWidget):
-    """What the FM-1 would show, plus clickable buttons / knob / pot."""
-
-    def __init__(self, dev, uid_hex):
-        super().__init__()
-        self.dev = dev
-        self.setWindowTitle("Virtual FM-1")
-        v = QVBoxLayout(self)
-        self.head = QLabel("DCS-FM1")
-        self.head.setStyleSheet("font: bold 16px; color: white;")
-        v.addWidget(self.head)
-        self.rows = []
-        for _ in range(8):
-            l = QLabel(" ")
-            l.setMinimumWidth(300)
-            l.setStyleSheet("font: 15px 'Consolas'; color: #ffb84a; background:#000; padding:2px;")
-            self.rows.append(l)
-            v.addWidget(l)
-        g = QGridLayout()
-        v.addLayout(g)
-        for i in range(4):                               # buttons 1..4
-            b = QPushButton(f"Button {i + 1}")
-            b.pressed.connect(lambda i=i: dev.press(i + 1))
-            b.released.connect(lambda i=i: dev.release(i + 1))
-            g.addWidget(b, 0, i)
-        ccw, cw = QPushButton("Knob 1  turn left"), QPushButton("Knob 1  turn right")
-        ccw.clicked.connect(lambda: dev.turn(20, -1))
-        cw.clicked.connect(lambda: dev.turn(20, 1))
-        g.addWidget(ccw, 1, 0, 1, 2)
-        g.addWidget(cw, 1, 2, 1, 2)
-        self.pot = QSlider(Qt.Orientation.Horizontal)
-        self.pot.setRange(0, 127)
-        self.pot.valueChanged.connect(lambda x: dev._event(30, m.KIND_POT, x))
-        g.addWidget(QLabel("MASTER"), 2, 0)
-        g.addWidget(self.pot, 2, 1, 1, 3)
-        self.t = QTimer(self)
-        self.t.timeout.connect(self.refresh)
-        self.t.start(100)
-
-    def refresh(self):
-        linked = self.dev.session_id is not None
-        self.head.setText("DCS-FM1     " + ("LINK" if linked else "WAITING"))
-        for r in range(8):
-            u = self.dev.display.get(r)
-            if not u or u.flags & 2:
-                self.rows[r].setText(" ")
-                continue
-            self.rows[r].setText(f"{u.label.upper():<16}{(u.value.upper() + ' ' + u.unit):>12}")
-            self.rows[r].setStyleSheet(
-                "font: 15px 'Consolas'; background:#000; padding:2px; color: "
-                + ("#555" if u.flags & 1 else "#ffb84a"))
-
-
 def toggle_control(cat):
     for c in cat.controls.values():
         if (c.outputs and c.outputs[0].type == "integer" and c.outputs[0].max_value == 1
@@ -185,7 +132,7 @@ def main():
     apply_dark(app)
     ctl, bios, dev, link = build()
     win = MainWindow(ctl)
-    panel = VirtualPanel(dev, UID.hex())
+    panel = VirtualPanel(dev)
     win.show()
     panel.show()
     panel.move(win.x() + win.width() + 10, win.y())

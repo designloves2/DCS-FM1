@@ -1,0 +1,234 @@
+"""Virtual FM-1 drawn after the real front panel (M-VAVE FM-1 user manual).
+
+Input ids are the firmware's (firmware/dcs_fm1/app.c): buttons 1..14, encoders 20..26,
+MASTER 30, keys 32..58. Mouse: click = press/release (hold 0.6 s = long press);
+knobs: wheel or click left/right half = turn; MASTER: wheel.
+"""
+from __future__ import annotations
+
+import math
+from typing import List, Optional
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtWidgets import QWidget
+
+from .. import messages as m
+from ..device import VirtualFM1
+
+W, H = 870, 520                      # design size (panel area of the manual's drawing)
+WHITE_KEYS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26]   # plat.h PLAT_WHITE_KEYS
+BLACK_KEYS = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25]                      # plat.h PLAT_BLACK_KEYS
+BLACK_X = [95, 143, 191, 288, 337, 433, 482, 530, 626, 675, 772]
+BLACK_LABELS = ["OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", "POLY", ""]
+BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY\nSTOP", "REC"]
+BTN_X = [499, 553, 607, 661, 714, 768]
+LONG_MS = 600
+
+
+class Item:
+    def __init__(self, kind: str, ident: int, label: str, rect: QRectF) -> None:
+        self.kind, self.id, self.label, self.rect = kind, ident, label, rect
+
+
+def build_items() -> List[Item]:
+    it: List[Item] = []
+    for i, lab in enumerate(BTN_LABELS):                     # ids 1..12, two rows of six
+        x, y = BTN_X[i % 6], 179 if i < 6 else 232
+        it.append(Item("btn", 1 + i, lab, QRectF(x - 22, y - 20, 44, 40)))
+    it.append(Item("btn", 13, "OCT-", QRectF(87 - 25, 244 - 17, 50, 34)))
+    it.append(Item("btn", 14, "OCT+", QRectF(154 - 25, 244 - 17, 50, 34)))
+    knobs = [("MASTER", 30, 74, 83), ("SELECT", 20, 166, 83), ("PRESETS", 22, 74, 174),
+             ("ALGORITHM", 21, 166, 174), ("KNOB1", 23, 489, 83), ("KNOB2", 24, 585, 83),
+             ("KNOB3", 25, 682, 83), ("KNOB4", 26, 779, 83)]
+    for lab, ident, x, y in knobs:
+        it.append(Item("pot" if ident == 30 else "enc", ident, lab, QRectF(x - 23, y - 23, 46, 46)))
+    for i, k in enumerate(BLACK_KEYS):
+        it.append(Item("key", 32 + k, BLACK_LABELS[i], QRectF(BLACK_X[i] - 20, 311, 40, 72)))
+    for i, k in enumerate(WHITE_KEYS):
+        it.append(Item("key", 32 + k, "", QRectF(70 + i * 48.5 - 20, 395, 40, 78)))
+    return it
+
+
+class VirtualPanel(QWidget):
+    def __init__(self, dev: VirtualFM1, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.dev = dev
+        self.items = build_items()
+        self.down: Optional[Item] = None
+        self.long_sent = False
+        self.master = 0
+        self.turned: dict = {}               # encoder id -> last direction, for a brief highlight
+        self.setWindowTitle("Virtual FM-1")
+        self.setMinimumSize(W // 2, H // 2)
+        self.resize(int(W * 1.15), int(H * 1.15))
+        self.setMouseTracking(False)
+        self.t = QTimer(self)
+        self.t.timeout.connect(self._tick)
+        self.t.start(80)
+        self.hold = QTimer(self)
+        self.hold.setSingleShot(True)
+        self.hold.timeout.connect(self._long)
+
+    # ---- geometry ---------------------------------------------------------------------
+    def _scale(self) -> float:
+        return min(self.width() / W, self.height() / H)
+
+    def _to_design(self, p: QPointF) -> QPointF:
+        s = self._scale()
+        ox, oy = (self.width() - W * s) / 2, (self.height() - H * s) / 2
+        return QPointF((p.x() - ox) / s, (p.y() - oy) / s)
+
+    def _hit(self, p: QPointF) -> Optional[Item]:
+        d = self._to_design(p)
+        for it in self.items:
+            if it.kind in ("enc", "pot"):
+                c = it.rect.center()
+                if math.hypot(d.x() - c.x(), d.y() - c.y()) <= 24:
+                    return it
+            elif it.rect.contains(d):
+                return it
+        return None
+
+    # ---- mouse ----------------------------------------------------------------------------
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        it = self._hit(e.position())
+        if not it:
+            return
+        if it.kind in ("btn", "key"):
+            self.down, self.long_sent = it, False
+            self.dev.press(it.id)
+            self.hold.start(LONG_MS)
+        elif it.kind == "enc":
+            self._turn(it, 1 if self._to_design(e.position()).x() >= it.rect.center().x() else -1)
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self.down:
+            self.hold.stop()
+            self.dev.release(self.down.id)
+            self.down = None
+            self.update()
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        it = self._hit(e.position())
+        if not it:
+            return
+        step = 1 if e.angleDelta().y() > 0 else -1
+        if it.kind == "enc":
+            self._turn(it, step)
+        elif it.kind == "pot":
+            self.master = max(0, min(127, self.master + step * 4))
+            self.dev._event(30, m.KIND_POT, self.master)
+        self.update()
+
+    def _turn(self, it: Item, d: int) -> None:
+        self.dev.turn(it.id, d)
+        self.turned[it.id] = d
+
+    def _long(self) -> None:
+        if self.down:
+            self.long_sent = True
+            self.dev._event(self.down.id, m.KIND_BUTTON, 2)
+            self.update()
+
+    def _tick(self) -> None:
+        self.turned.clear() if len(self.turned) and not self.down else None
+        self.update()
+
+    # ---- painting ----------------------------------------------------------------------------
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("#1b1b1e"))
+        s = self._scale()
+        p.translate((self.width() - W * s) / 2, (self.height() - H * s) / 2)
+        p.scale(s, s)
+        p.setPen(QPen(QColor("#555"), 2))
+        p.setBrush(QColor("#2a2a2e"))
+        p.drawRoundedRect(QRectF(2, 2, W - 4, H - 4), 34, 34)
+        p.setPen(QPen(QColor("#444"), 1.5))
+        p.setBrush(QColor("#222226"))
+        p.drawRoundedRect(QRectF(466, 148, 338, 116), 12, 12)      # button block frame
+        p.drawRoundedRect(QRectF(38, 224, 140, 40), 10, 10)                    # OCT frame
+        p.drawRoundedRect(QRectF(34, 292, 800, 200), 30, 30)                   # keyboard frame
+        for it in self.items:
+            self._draw_item(p, it)
+        self._draw_screen(p)
+
+    def _font(self, px: float, bold: bool = False) -> QFont:
+        f = QFont("Segoe UI")
+        f.setPixelSize(int(px))
+        f.setBold(bold)
+        return f
+
+    def _draw_item(self, p: QPainter, it: Item) -> None:
+        held = self.down is it
+        r = it.rect
+        if it.kind in ("enc", "pot"):
+            c = r.center()
+            hot = it.id in self.turned
+            p.setPen(QPen(QColor("#ffb84a" if hot else "#777"), 3))
+            p.setBrush(QColor("#111"))
+            p.drawEllipse(c, 21, 21)
+            ang = math.radians(-90 + ((self.master / 127) * 270 - 135 if it.kind == "pot" else 0))
+            p.setPen(QPen(QColor("#ddd"), 2.5))
+            p.drawLine(c, QPointF(c.x() + 15 * math.cos(ang), c.y() + 15 * math.sin(ang)))
+            p.setPen(QColor("#9a9aa2"))
+            p.setFont(self._font(11))
+            p.drawText(QRectF(c.x() - 50, r.top() - 17, 100, 14), Qt.AlignmentFlag.AlignCenter, it.label)
+            return
+        if it.kind == "key":
+            black = it.label != "" or it.rect.top() < 380
+            base = "#3a3a40" if black else "#d9d9dd"
+            lit = "#ffb84a"
+            p.setPen(QPen(QColor("#666"), 1.5))
+            p.setBrush(QColor(lit if held else base))
+            p.drawRoundedRect(r, 14, 14)
+            p.setPen(QColor("#111" if held else ("#333" if not black else "#eee")))
+            slot = QRectF(r.center().x() - 3, r.top() + 14, 6, r.height() - 28 if not black else 26)
+            p.setBrush(QColor("#111"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(slot, 3, 3)
+            if it.label:
+                p.setPen(QColor("#ddd"))
+                p.setFont(self._font(10))
+                p.drawText(QRectF(r.left(), r.bottom() - 18, r.width(), 14), Qt.AlignmentFlag.AlignCenter, it.label)
+            return
+        p.setPen(QPen(QColor("#777"), 1.5))
+        p.setBrush(QColor("#ffb84a" if held else "#3a3a40"))
+        p.drawRoundedRect(r, 8, 8)
+        p.setPen(QColor("#111" if held else "#eee"))
+        p.setFont(self._font(11, True))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, it.label)
+
+    def _draw_screen(self, p: QPainter) -> None:
+        box = QRectF(226, 41, 202, 203)
+        p.setPen(QPen(QColor("#666"), 2))
+        p.setBrush(QColor("#000"))
+        p.drawRoundedRect(box, 14, 14)
+        linked = self.dev.session_id is not None
+        p.setFont(self._font(13, True))
+        p.setPen(QColor("white"))
+        p.drawText(QRectF(box.left() + 10, box.top() + 4, 100, 18), Qt.AlignmentFlag.AlignLeft, "DCS-FM1")
+        p.setFont(self._font(10))
+        p.setPen(QColor("#50dc78" if linked else "#999"))
+        p.drawText(QRectF(box.right() - 90, box.top() + 6, 82, 16), Qt.AlignmentFlag.AlignRight,
+                   "LINK" if linked else "WAITING")
+        rh = 20.0
+        for r in range(8):
+            u = self.dev.display.get(r)
+            y = box.top() + 26 + r * rh
+            p.setPen(QPen(QColor("#222"), 1))
+            p.drawLine(QPointF(box.left() + 8, y + rh - 1), QPointF(box.right() - 8, y + rh - 1))
+            if not u or u.flags & 2:
+                continue
+            stale = bool(u.flags & 1) or not linked
+            p.setFont(self._font(9))
+            p.setPen(QColor("#969698"))
+            p.drawText(QRectF(box.left() + 8, y, 100, rh - 2), Qt.AlignmentFlag.AlignVCenter, u.label.upper())
+            p.setFont(self._font(13, True))
+            p.setPen(QColor("#4a4a52" if stale else "#ffb84a"))
+            txt = u.value.upper() + (" " + u.unit if u.unit else "")
+            p.drawText(QRectF(box.right() - 112, y, 104, rh - 2),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, txt)
