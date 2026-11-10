@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -62,12 +64,37 @@ class Catalog:
     source_mtime: float = 0.0
 
     def search(self, text: str) -> List[Control]:
-        t = text.lower()
-        return [
-            c for c in self.controls.values()
-            if t in c.identifier.lower() or t in c.description.lower()
-            or t in c.category.lower()
+        """Word search: '_' and spaces both separate words, case and word order are ignored
+        ('cont ctl ddi' finds the *_DDI_CONT_CTL controls). Tiers, first non-empty wins:
+        1 every word is in the identifier; 2 same, tolerating small typos ('clt');
+        3 every word is in identifier/description/category; 4 same with typos."""
+        words = [w for w in re.split(r"[\s_]+", text.lower()) if w]
+        if not words:
+            return list(self.controls.values())
+
+        def like(w: str, tok: str) -> bool:
+            # a typo, not a fragment: similar length only ('clt' ~ 'ctl', but 'brightness' !~ 'right')
+            return w in tok or (len(w) >= 3 and abs(len(w) - len(tok)) <= 1
+                                and SequenceMatcher(None, w, tok).ratio() >= 0.66)
+
+        def ident_toks(c: Control) -> List[str]:
+            return c.identifier.lower().split("_")
+
+        def all_tok(c: Control) -> List[str]:
+            return ident_toks(c) + [t for t in re.split(r"\W+", f"{c.description} {c.category}".lower()) if t]
+
+        tiers = [
+            lambda c: all(w in c.identifier.lower().replace("_", " ") for w in words),
+            lambda c: all(any(like(w, t) for t in ident_toks(c)) for w in words),
+            lambda c: all(w in f"{c.identifier} {c.description} {c.category}".lower().replace("_", " ")
+                          for w in words),
+            lambda c: all(any(like(w, t) for t in all_tok(c)) for w in words),
         ]
+        for ok in tiers:
+            hits = [c for c in self.controls.values() if ok(c)]
+            if hits:
+                return sorted(hits, key=lambda c: c.identifier)
+        return []
 
 
 def _parse_control(category: str, ident: str, raw: dict) -> Control:

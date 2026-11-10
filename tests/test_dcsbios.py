@@ -78,5 +78,40 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(amp.outputs[0].address, 29920)
 
 
+class SearchTests(unittest.TestCase):
+    def cat(self):
+        c = catalog.Catalog("T")
+        for ident, desc, cat in [
+            ("LEFT_DDI_BRT_CTL", "Brightness Control Knob", "Left DDI"),
+            ("LEFT_DDI_CONT_CTL", "Contrast Control Knob", "Left DDI"),
+            ("RIGHT_DDI_CONT_CTL", "Contrast Control Knob", "Right DDI"),
+            ("AMPCD_CONT_CTL", "Contrast", "AMPCD"),
+            ("FLIR_SW", "FLIR switch", "Sensors"),
+        ]:
+            c.controls[ident] = catalog.Control(ident, cat, "t", desc)
+        return c
+
+    def names(self, q):
+        return [x.identifier for x in self.cat().search(q)]
+
+    def test_no_underscore_needed(self):
+        self.assertEqual(self.names("cont ctl ddi"), ["LEFT_DDI_CONT_CTL", "RIGHT_DDI_CONT_CTL"])
+        self.assertEqual(self.names("CONT_CTL"), self.names("cont ctl"))
+        self.assertEqual(self.names("ddi_cont"), ["LEFT_DDI_CONT_CTL", "RIGHT_DDI_CONT_CTL"])
+
+    def test_order_free_case_free_and_description(self):
+        self.assertEqual(self.names("ctl cont ddi"), self.names("DDI Cont CTL"))
+        self.assertIn("FLIR_SW", self.names("flir"))
+        self.assertEqual(self.names("brightness"), ["LEFT_DDI_BRT_CTL"])
+
+    def test_typo_tolerated_only_when_nothing_matches(self):
+        self.assertEqual(self.names("cont clt ddi"), ["LEFT_DDI_CONT_CTL", "RIGHT_DDI_CONT_CTL"])
+        self.assertEqual(self.names("zzzzqq"), [])
+        self.assertEqual(self.names("brightnes ddi"), ["LEFT_DDI_BRT_CTL"])      # typo + description tier
+
+    def test_empty_query_returns_all(self):
+        self.assertEqual(len(self.cat().search("  ")), 5)
+
+
 if __name__ == "__main__":
     unittest.main()
