@@ -272,5 +272,19 @@ class DialogTests(Base):
         ctl.shutdown()
 
 
+class RealMFlasherSmoke(unittest.TestCase):
+    """Only when the real m-flasher.exe is built here. No FM-1 is touched: read-only commands."""
+
+    @unittest.skipUnless(__import__("dcsfm1.flashtool.mflasher", fromlist=["x"]).find_exe(), "m-flasher not built")
+    def test_real_tool_starts_and_lists_units(self):
+        from dcsfm1.flashtool import mflasher as M
+        mf = M.make(backup_dir=tempfile.mkdtemp())
+        self.assertIsInstance(mf.find(), list)
+        out = []
+        code = M.SubprocessRunner([M.find_exe()]).run(["--version"], out.append, 30)
+        self.assertEqual(code, 0)
+        self.assertRegex(out[0], r"^\d+\.\d+\.\d+")
+
+
 if __name__ == "__main__":
     unittest.main()
