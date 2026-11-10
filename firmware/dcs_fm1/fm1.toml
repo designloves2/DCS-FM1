@@ -1,0 +1,12 @@
+# DCS-FM1 build settings (fm1-base tools/build.py). Copy this directory to fm1-base/dcs_fm1 to build.
+name = "DCSFM1"
+id_prefix = "FM-1_77"          # package identity; dev FM-1_7700 (an unused prefix of ours)
+usb_manufacturer = "DCS-FM1"
+usb_product = "DCS-FM1 FM-1"
+o2 = []
+ble = false                    # no Bluetooth (ADR-002)
+# firmware.json
+author = "designloves2"
+description = "FM-1 as a DCS World F/A-18C auxiliary panel: inputs and display driven by the DCS-FM1 Mapper over USB-MIDI SysEx."
+tags = ["utility"]
+licence = "MPL-2.0"

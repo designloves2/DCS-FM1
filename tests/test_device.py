@@ -40,7 +40,7 @@ class SessionTests(unittest.TestCase):
         dev.boot()
         self.assertEqual(link.uid, "01" * 8)
         self.assertEqual(dev.session_id, 1)
-        self.assertEqual(len(link.caps.inputs), 22)
+        self.assertEqual(len(link.caps.inputs), 49)
         dev.press(3)
         dev.turn(20, -2)
         self.assertEqual([(e.input_id, e.value) for e in ev], [(3, 1), (20, -2)])

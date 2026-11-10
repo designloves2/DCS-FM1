@@ -27,6 +27,8 @@ class Runtime:
         self.clock = clock
         self.link_timeout_s = link_timeout_s
         self.conflicts: Set[str] = set()
+        self._t0 = clock()
+        self.learn_hook: Optional[Callable[[str, m.InputEvent], None]] = None
         self.devices = DeviceManager()
         self.receiver = receiver
         self.sender = sender
@@ -52,6 +54,8 @@ class Runtime:
         return None
 
     def _on_input(self, link: DeviceLink, ev: m.InputEvent) -> None:
+        if self.learn_hook and link.uid:
+            self.learn_hook(link.uid, ev)
         with self._lock:
             self.engine.on_input(link.uid or "", ev)
 
@@ -88,6 +92,10 @@ class Runtime:
         automatically when frames resume. Returns human-readable changes."""
         changes: List[str] = []
         now = self.clock()
+        hb = m.Heartbeat(int((now - self._t0) * 1000), 0)
+        for l in self.devices.links:      # lets the firmware detect a dead Mapper
+            if l.hello is not None and not l.closed:
+                l.send(m.T_HEARTBEAT, hb.encode())
         live: Dict[str, int] = {}
         for l in self.devices.links:
             if l.uid and not l.closed and now - l.last_rx <= self.link_timeout_s:

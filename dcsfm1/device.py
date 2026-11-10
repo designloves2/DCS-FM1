@@ -92,7 +92,8 @@ class VirtualFM1:
     """Software stand-in for the firmware: HELLO, inputs, display buffer, fault injection."""
 
     INPUTS = [(i, m.KIND_BUTTON) for i in range(1, 15)] + \
-             [(20 + i, m.KIND_ENCODER) for i in range(7)] + [(30, m.KIND_POT)]
+             [(20 + i, m.KIND_ENCODER) for i in range(7)] + [(30, m.KIND_POT)] + \
+             [(32 + k, m.KIND_BUTTON) for k in range(27)]  # ids as in firmware/dcs_fm1/app.c
 
     def __init__(self, send: Send, flash_uid: bytes, jedec: int = 0x856014) -> None:
         self._send = send
@@ -120,6 +121,8 @@ class VirtualFM1:
             if t == m.T_HELLO_ACK:
                 a = m.HelloAck.decode(pl)
                 self.session_id = a.session_id if a.result == 0 else None
+            elif t == m.T_HELLO_REQ:
+                self.boot()
             elif t == m.T_GET_CAPS:
                 self._tx(m.T_CAPS, m.Capabilities(self.INPUTS).encode())
             elif t == m.T_DISPLAY_UPDATE:

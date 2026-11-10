@@ -2,7 +2,7 @@
 
 ## 상세 개발 명세서 (Implementation Specification)
 
-- 문서 버전: 0.3.3
+- 문서 버전: 0.3.4
 - 상태: 공개 자료 조사 + 설계 결정(2026-11) 반영 / 실물 검증 전 개발 기준안
 - 개정 요약: 펌웨어 베이스 확정(fm1-base), 전송 방식 확정(USB-MIDI SysEx), Flash 쓰기 범위 축소(백업/복구 도구로 이동), 디스플레이 표시를 v1 범위에 포함
 - 대상 시뮬레이터: DCS World
@@ -818,7 +818,7 @@ F0 7D 44 43 53 <type> <len_lo7> <len_hi7> <packed(payload + crc8)> F7
 
 프레임은 §7.1을 따른다. `payload` 필드는 아래와 같다.
 
-**확정 사항 (PC 참조 구현 `dcsfm1/messages.py` 기준, ADR-014)**: 다바이트 정수는 little-endian. `HELLO_ACK`의 `session_id`는 u16, `result` u8, `reason` u8. `PONG`은 별도 type `0x51`. `INPUT_EVENT.value`는 int8(버튼 1=누름/0=해제/2=길게 누름, 엔코더=부호 있는 delta, 포텐셔미터 0..127), `kind`는 0=버튼/1=엔코더/2=포텐셔미터. `CAPABILITIES`는 `count(u8)`, `(id,kind)×count`, `width(u16)`, `height(u16)`. `DISPLAY_UPDATE`의 `flags` bit0=stale. 라벨 16자·값 8자·단위 4자 초과분은 `~`로 말줄임.
+**확정 사항 (PC 참조 구현 `dcsfm1/messages.py` 기준, ADR-014)**: 다바이트 정수는 little-endian. `HELLO_ACK`의 `session_id`는 u16, `result` u8, `reason` u8. `PONG`은 별도 type `0x51`. `INPUT_EVENT.value`는 int8(버튼 1=누름/0=해제/2=길게 누름, 엔코더=부호 있는 delta, 포텐셔미터 0..127), `kind`는 0=버튼/1=엔코더/2=포텐셔미터. `CAPABILITIES`는 `count(u8)`, `(id,kind)×count`, `width(u16)`, `height(u16)`. `DISPLAY_UPDATE`의 `flags` bit0=stale, bit1=blank(행 비움). `HELLO_REQ`(type `0x05`, Mapper→Device, payload 없음): 이미 부팅한 장치가 HELLO를 다시 보내도록 요청. Mapper는 1초마다 `HEARTBEAT`를 보내고 장치는 3초간 Mapper 프레임이 없으면 `NO MAPPER`를 표시한다. 입력 ID: 버튼 `1..14`, 엔코더 `20..26`, MASTER `30`, 건반 `32..58`. HELLO의 `flash_uid[8]`은 `plat_chip_uid()`의 16바이트를 XOR로 접은 값. 라벨 16자·값 8자·단위 4자 초과분은 `~`로 말줄임.
 
 | type | 메시지 | 방향 | payload |
 | --- | --- | --- | --- |
@@ -1716,6 +1716,7 @@ Mapper는 기존 UFC/DDI와 같은 DCS-BIOS export 스트림을 함께 수신할
 | ADR-012 | SysEx 프레임을 7비트 클린으로 인코딩, CRC-8 다항식 0x07 확정 | MIDI SysEx 데이터 바이트는 bit7=0이어야 하며 8비트 값(len_hi, crc8, flash_uid 등)이 드라이버에서 깨질 수 있음. 7바이트당 MSB 1바이트 패킹(오버헤드 약 14%) | §7.1, §7.4 |
 | ADR-013 | 매핑을 `flash_uid`에 귀속하고 포트 순서 변경은 기록만, 동일 UID 충돌은 차단 | 매핑이 UID를 따라가므로 스왑 확인 UI가 불필요. 확인 흐름은 오히려 오조작 여지. 식별 불가 상황만 안전하게 차단 | §5.2, §12.2 MAP-010 |
 | ADR-014 | 메시지 payload 세부(엔디안, session_id 폭, PONG 타입, value 부호, CAPABILITIES 구성) 확정 | 명세가 비워 둔 부분을 참조 구현과 일치시켜 P0 동결 대상으로 고정 | §7.4 |
+| ADR-015 | HELLO_REQ·Mapper 하트비트·입력 ID 표·UID 접기 확정 | Mapper가 장치보다 늦게 실행될 수 있고, 장치도 Mapper 무응답을 알아야 함. 칩 UID는 16바이트라 HELLO 8바이트로 접음 | §4.4, §7.4 |
 
 ## 19.1 개정 이력
 
@@ -1726,5 +1727,6 @@ Mapper는 기존 UFC/DDI와 같은 DCS-BIOS export 스트림을 함께 수신할
 | 0.3.1 | 2026-11 | §14.5 토큰/세션 효율 규칙 추가(계약 동결·부분 읽기·에뮬레이터 게이트·테스트 우선), P0 게이트에 화면 레이아웃 동결 포함 |
 | 0.3.2 | 2026-11 | ADR-012: SysEx 7비트 인코딩, CRC-8 다항식 확정 |
 | 0.3.3 | 2026-11 | ADR-013/014: 스왑 확인 흐름 폐지·식별 충돌 차단·무신호 오프라인, 메시지 payload 세부 확정 |
+| 0.3.4 | 2026-11 | ADR-015: HELLO_REQ, 하트비트, 입력 ID, UID 접기 |
 
 **명세서 종료**

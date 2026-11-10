@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import List, Tuple
 
 T_HELLO, T_HELLO_ACK, T_GET_CAPS, T_CAPS = 0x01, 0x02, 0x03, 0x04
+T_HELLO_REQ = 0x05  # Mapper -> Device: send HELLO now (device booted before the Mapper opened the port)
 T_INPUT_EVENT = 0x10
 T_DISPLAY_UPDATE, T_DISPLAY_BULK = 0x20, 0x21
 T_HEARTBEAT, T_STATUS, T_PING, T_PONG, T_GOODBYE = 0x30, 0x40, 0x50, 0x51, 0x60

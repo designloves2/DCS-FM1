@@ -195,3 +195,28 @@ def validate(profile: Profile, catalog: Catalog,
             if m.input_type == "pot" and "set_state" not in {i.interface for i in ctrl.inputs}:
                 errs.append(f"{w}: pot needs a set_state control")
     return errs
+
+
+def default_actions(input_type: str, control: Control) -> dict:
+    """Suggest sensible actions for a freshly assigned control (user can edit).
+
+    Returns Mapping keyword arguments. Only actions the control really supports.
+    """
+    ifs = {i.interface for i in control.inputs}
+    toggle = any(i.interface == "action" and i.argument == "TOGGLE" for i in control.inputs)
+    out: dict = {}
+    if input_type == "encoder":
+        if ifs & {"variable_step", "fixed_step"}:
+            out = {"clockwise": Action("INC"), "counterclockwise": Action("DEC")}
+    elif input_type == "button":
+        if toggle:
+            out = {"press": Action("TOGGLE")}
+        elif "set_state" in ifs:
+            mx = next(i.max_value for i in control.inputs if i.interface == "set_state")
+            if mx == 1:
+                out = {"press": Action("PRESS"), "release": Action("RELEASE")}
+            else:
+                out = {"press": Action("SET", value=mx)}
+        elif "fixed_step" in ifs:
+            out = {"press": Action("INC")}
+    return out
