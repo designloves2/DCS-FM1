@@ -1,6 +1,6 @@
 # DCS-FM1 firmware (fm1-base app)
 
-Status: **source written, not yet built for the FM-1.** What has been verified, and what has not:
+Status: **runs in fm1-base's host simulator; not yet built for or run on a real FM-1.** What has been verified, and what has not:
 
 | Check | State |
 | --- | --- |
