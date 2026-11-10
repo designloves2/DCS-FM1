@@ -25,6 +25,7 @@ BLACK_LABELS = ["OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO", "MONO", 
 BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY\nSTOP", "REC"]
 BTN_X = [499, 553, 607, 661, 714, 768]
 LONG_MS = 600
+KEY_MINT, KEY_LIT = '#8fdcc4', '#e4fff5'   # all 27 keys: mint; lighter while held
 FOCUS_S = 3.0                      # keep in step with firmware FOCUS_MS
 # F/A-18C night cockpit: fluorescent lime-green instrument lighting on black (LCD colours)
 LIME, LIME_LIGHT, LIME_LABEL = '#aaff28', '#e6ffa8', '#5f9a1c'
@@ -199,20 +200,18 @@ class VirtualPanel(QWidget):
             p.drawText(QRectF(c.x() - 50, r.top() - 17, 100, 14), Qt.AlignmentFlag.AlignCenter, it.label)
             return
         if it.kind == "key":
-            black = it.label != "" or it.rect.top() < 380
-            base = "#3a3a40" if black else "#d9d9dd"
-            lit = "#ffb84a"
-            p.setPen(QPen(QColor("#666"), 1.5))
-            p.setBrush(QColor(lit if held else base))
+            # this unit's keys are all one mint colour (upper and lower row alike); a held key lights up
+            upper = it.rect.top() < 380
+            p.setPen(QPen(QColor("#4f9a84"), 1.5))
+            p.setBrush(QColor(KEY_LIT if held else KEY_MINT))
             p.drawRoundedRect(r, 14, 14)
-            p.setPen(QColor("#111" if held else ("#333" if not black else "#eee")))
-            slot = QRectF(r.center().x() - 3, r.top() + 14, 6, r.height() - 28 if not black else 26)
-            p.setBrush(QColor("#111"))
+            slot = QRectF(r.center().x() - 3, r.top() + 14, 6, 26 if upper else r.height() - 28)
+            p.setBrush(QColor("#15332b"))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawRoundedRect(slot, 3, 3)
             if it.label:
-                p.setPen(QColor("#ddd"))
-                p.setFont(self._font(10))
+                p.setPen(QColor("#15332b"))
+                p.setFont(self._font(10, True))
                 p.drawText(QRectF(r.left(), r.bottom() - 18, r.width(), 14), Qt.AlignmentFlag.AlignCenter, it.label)
             return
         p.setPen(QPen(QColor("#777"), 1.5))
