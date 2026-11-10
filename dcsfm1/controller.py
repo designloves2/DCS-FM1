@@ -21,13 +21,16 @@ MODULE = "FA-18C_hornet"
 
 class AppController:
     def __init__(self, dcsbios_dir: str = cat.DEFAULT_DCSBIOS_DIR,
-                 multicast: bool = True) -> None:
+                 multicast: bool = True, cmd_port: int = 7778,
+                 export_port: int = 5010) -> None:
         self.dcsbios_dir = dcsbios_dir
         self.catalog = cat.load_module(MODULE, dcsbios_dir)
         self.profile = Profile("untitled")
         self.decoder = ExportDecoder()
-        self.sender = CommandSender()
-        self.receiver = ExportReceiver(self.decoder, group="239.255.50.10" if multicast else None)
+        self.sender = CommandSender(port=cmd_port)
+        self.receiver = ExportReceiver(self.decoder, host="" if multicast else "127.0.0.1",
+                                       port=export_port,
+                                       group="239.255.50.10" if multicast else None)
         self.rx_error: Optional[str] = None
         self.runtime = Runtime(self.profile, self.catalog, self.sender, self.decoder,
                                self.receiver)
