@@ -273,6 +273,18 @@ static void input_scan(void)
 /* -------------------------------------------------------------- display --- */
 static uint16_t c_alarm(void) { return RGB(232, 76, 60); }
 
+/* F/A-18C night cockpit: fluorescent lime-green instrument lighting on black. pal[] is the platform's five-step
+ * screen palette (gfx.c); this app is a one-colour instrument, so it sets its own. C_LIGHT: the brightest accent. */
+#define C_LIGHT RGB(230, 255, 168)
+static void apply_theme(void)
+{
+    pal[0] = RGB(20, 36, 10);            /* rules, empty track */
+    pal[1] = RGB(44, 74, 16);            /* inactive, stale */
+    pal[2] = RGB(95, 155, 28);           /* labels */
+    pal[3] = RGB(130, 215, 32);          /* secondary text */
+    pal[4] = RGB(170, 255, 40);          /* values, lit parts */
+}
+
 /* the Mapper is there: HELLO accepted and a frame (its heartbeat) arrived lately. Without it the values on
  * screen are old: they are drawn dim, never as current (spec 6.2) */
 static int link_ok(void) { return g.linked && plat_ms() - g.last_rx_ms < LINK_TIMEOUT_MS; }
@@ -285,7 +297,7 @@ static void draw_head(void)
     else if (g.linked) { st = "NO MAPPER"; col = c_alarm(); }
     else { st = "WAITING"; col = C_GRAY; }
     cv_begin(240, HEAD_H, C_BLACK);
-    cv_text(10, 6, &FONT_B, APP_NAME, C_WHITE);
+    cv_text(10, 6, &FONT_B, APP_NAME, C_LIGHT);
     cv_text(230 - text_w(&FONT_XS, st), 10, &FONT_XS, st, col);
     cv_blit(0, 0);
 }
@@ -327,7 +339,6 @@ static void fill_rrect(int x, int y, int w, int h, int r, uint16_t c)
     }
 }
 
-static uint16_t c_green(void) { return RGB(80, 220, 120); }
 
 /* a knob: track and filled arc (270 degrees, from lower left clockwise), cap, pointer */
 static void draw_knob(int cx, int cy, int r, int pos16, int stale)
@@ -348,7 +359,7 @@ static void draw_knob(int cx, int cy, int r, int pos16, int stale)
         int ox, oy;
         for (ox = -1; ox <= 1; ox++)
             for (oy = -1; oy <= 1; oy++)
-                cv_line(cx + ox, cy + oy, tx + ox, ty + oy, stale ? C_GRAY : C_WHITE);
+                cv_line(cx + ox, cy + oy, tx + ox, ty + oy, stale ? C_GRAY : C_LIGHT);
     }
 }
 
@@ -359,16 +370,16 @@ static void draw_big_b1(const page_t *p, int stale)
         draw_knob(120, 74, 62, g.knob_cur, stale);
     } else {
         int lit = p->pos && !stale, toggle = p->mode == 1;
-        uint16_t body = !lit ? C_LINE : (toggle ? c_green() : C_HI);
+        uint16_t body = !lit ? C_LINE : C_HI;
         const char *word = stale ? "----" : toggle ? (p->pos ? "ON" : "OFF") : (p->pos ? "PRESS" : "READY");
         const char *tag = toggle ? "TOGGLE" : "CLICK";
         int w = text_w(&FONT_L, word);
-        fill_rrect(32, 6, 176, 96, 20, lit ? C_WHITE : C_GRAY);
+        fill_rrect(32, 6, 176, 96, 20, lit ? C_LIGHT : C_GRAY);
         fill_rrect(36, 10, 168, 88, 17, body);
         cv_text(120 - w / 2, 36, &FONT_L, word, lit ? C_BLACK : C_GRAY);
         fill_rrect(72, 112, 96, 24, 12, C_GRAY);
         fill_rrect(74, 114, 92, 20, 10, C_BLACK);
-        cv_text(120 - text_w(&FONT_XS, tag) / 2, 117, &FONT_XS, tag, C_WHITE);
+        cv_text(120 - text_w(&FONT_XS, tag) / 2, 117, &FONT_XS, tag, C_LIGHT);
     }
     cv_blit(0, BAND1_Y);
 }
@@ -385,7 +396,7 @@ static void draw_big_b2(const page_t *p, int stale)
         v[n] = 0;
         w = text_w(&FONT_L, v);
         cv_text(120 - w / 2, 0, &FONT_L, v, stale ? C_DIM : C_HI);                    /* the value, big */
-        cv_text(120 - text_w(&FONT_M, p->label) / 2, 36, &FONT_M, p->label, C_WHITE);  /* the function, big too */
+        cv_text(120 - text_w(&FONT_M, p->label) / 2, 36, &FONT_M, p->label, C_LIGHT);  /* the function, big too */
     } else {
         cv_text(120 - text_w(&FONT_M, p->label) / 2, 14, &FONT_M, p->label, C_HI);
     }
@@ -463,6 +474,7 @@ void app_say(const char *a, const char *b) { (void)a; (void)b; }
 void app_ui_init(void)
 {
     uint32_t r;
+    apply_theme();
     g.dirty_head = 1;
     for (r = 0; r < NPAGES; r++) g.dirty_row[r] = 1;
     draw();
@@ -480,6 +492,7 @@ void app_frame(void)
     update_view();
     if (now - last_head >= 500u) {                         /* link state may have timed out */
         last_head = now;
+        apply_theme();                                     /* (the platform may reset the palette) */
         g.dirty_head = 1;
     }
     if (link_ok() != last_link) {                          /* values turn dim / bright with the link */

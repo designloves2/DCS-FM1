@@ -26,7 +26,10 @@ BTN_LABELS = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "
 BTN_X = [499, 553, 607, 661, 714, 768]
 LONG_MS = 600
 FOCUS_S = 3.0                      # keep in step with firmware FOCUS_MS
-AMBER, DIM, GREEN = QColor('#ffb84a'), QColor('#3a3a40'), QColor('#50dc78')
+# F/A-18C night cockpit: fluorescent lime-green instrument lighting on black (LCD colours)
+LIME, LIME_LIGHT, LIME_LABEL = '#aaff28', '#e6ffa8', '#5f9a1c'
+LIME_DIM, LIME_TRACK, LIME_LINE, LIME_OFF = '#2c4a10', '#1d3309', '#14240a', QColor('#1d3309')
+LIME_C = QColor('#aaff28')
 
 
 class Item:
@@ -226,10 +229,10 @@ class VirtualPanel(QWidget):
         p.drawRoundedRect(box, 14, 14)
         linked = self.dev.session_id is not None
         p.setFont(self._font(13, True))
-        p.setPen(QColor("white"))
+        p.setPen(QColor(LIME_LIGHT))
         p.drawText(QRectF(box.left() + 10, box.top() + 4, 100, 18), Qt.AlignmentFlag.AlignLeft, "DCS-FM1")
         p.setFont(self._font(10))
-        p.setPen(QColor("#50dc78" if linked else "#999"))
+        p.setPen(QColor(LIME if linked else LIME_LABEL))
         p.drawText(QRectF(box.right() - 90, box.top() + 6, 82, 16), Qt.AlignmentFlag.AlignRight,
                    "LINK" if linked else "WAITING")
         fp = self.focus_page()
@@ -240,16 +243,16 @@ class VirtualPanel(QWidget):
         for r in range(8):
             u = self.dev.display.get(r)
             y = box.top() + 26 + r * rh
-            p.setPen(QPen(QColor("#222"), 1))
+            p.setPen(QPen(QColor("#0c1606"), 1))
             p.drawLine(QPointF(box.left() + 8, y + rh - 1), QPointF(box.right() - 8, y + rh - 1))
             if not u or u.flags & 2:
                 continue
             stale = bool(u.flags & 1) or not linked
             p.setFont(self._font(9))
-            p.setPen(QColor("#969698"))
+            p.setPen(QColor(LIME_LABEL))
             p.drawText(QRectF(box.left() + 8, y, 100, rh - 2), Qt.AlignmentFlag.AlignVCenter, u.label.upper())
             p.setFont(self._font(13, True))
-            p.setPen(QColor("#4a4a52" if stale else "#ffb84a"))
+            p.setPen(QColor(LIME_DIM if stale else LIME))
             txt = u.value.upper() + (" " + u.unit if u.unit else "")
             p.drawText(QRectF(box.right() - 112, y, 104, rh - 2),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, txt)
@@ -261,35 +264,35 @@ class VirtualPanel(QWidget):
         if u.widget == m.W_KNOB:
             self._draw_knob(p, QPointF(cx, top + 76), 48, self.cur.get(u.page, u.pos) / 255.0, stale)
             p.setFont(self._font(30, True))
-            p.setPen(QColor("#555" if stale else "#ffb84a"))
+            p.setPen(QColor(LIME_DIM if stale else LIME))
             txt = u.value.upper() + (u.unit if u.unit and len(u.unit) == 1 else "")
             p.drawText(QRectF(box.left(), top + 128, box.width(), 34), Qt.AlignmentFlag.AlignCenter, txt)
             p.setFont(self._font(17, True))
-            p.setPen(QColor("white"))
+            p.setPen(QColor(LIME_LIGHT))
             p.drawText(QRectF(box.left() + 4, top + 162, box.width() - 8, 36),
                        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, u.label.upper())
             return
         # button
         lit = bool(u.pos) and not stale
         r = QRectF(cx - 70, top + 34, 140, 84)
-        p.setPen(QPen(QColor("#ddd" if lit else "#666"), 4))
-        p.setBrush(AMBER if lit and u.mode == m.MODE_CLICK else (GREEN if lit else DIM))
+        p.setPen(QPen(QColor(LIME_LIGHT if lit else LIME_LABEL), 4))
+        p.setBrush(LIME_C if lit else LIME_OFF)
         p.drawRoundedRect(r, 18, 18)
         p.setFont(self._font(34, True))
-        p.setPen(QColor("#111" if lit else "#777"))
+        p.setPen(QColor("#0a1405" if lit else LIME_LABEL))
         word = ("ON" if u.pos else "OFF") if u.mode == m.MODE_TOGGLE else ("PRESS" if u.pos else "READY")
         if stale:
             word = "----"
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, word)
         tag = QRectF(cx - 44, top + 126, 88, 20)                       # CLICK / TOGGLE pill
-        p.setPen(QPen(QColor("#aaa"), 1.5))
-        p.setBrush(QColor("#222"))
+        p.setPen(QPen(QColor(LIME_LABEL), 1.5))
+        p.setBrush(QColor("#0c1606"))
         p.drawRoundedRect(tag, 10, 10)
         p.setFont(self._font(12, True))
-        p.setPen(QColor("#ddd"))
+        p.setPen(QColor(LIME_LIGHT))
         p.drawText(tag, Qt.AlignmentFlag.AlignCenter, "TOGGLE" if u.mode == m.MODE_TOGGLE else "CLICK")
         p.setFont(self._font(17, True))
-        p.setPen(QColor("#ffb84a"))
+        p.setPen(QColor(LIME))
         p.drawText(QRectF(box.left() + 4, top + 154, box.width() - 8, 44),
                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, u.label.upper())
 
@@ -297,16 +300,16 @@ class VirtualPanel(QWidget):
         frac = max(0.0, min(1.0, frac))
         p.setBrush(Qt.BrushStyle.NoBrush)
         arc = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
-        p.setPen(QPen(QColor("#33333a"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor(LIME_TRACK), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawArc(arc, 225 * 16, -270 * 16)                               # empty track
-        p.setPen(QPen(QColor("#555" if stale else "#ffb84a"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor(LIME_DIM if stale else LIME), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         if frac > 0:
             p.drawArc(arc, 225 * 16, int(-270 * frac * 16))               # filled part
-        p.setPen(QPen(QColor("#222"), 1))
-        p.setBrush(QColor("#17171a"))
+        p.setPen(QPen(QColor("#0c1606"), 1))
+        p.setBrush(QColor("#000"))
         p.drawEllipse(c, r - 14, r - 14)                                   # knob cap
         th = math.radians(-135 + 270 * frac)
         tip = QPointF(c.x() + (r - 18) * math.sin(th), c.y() - (r - 18) * math.cos(th))
         mid = QPointF(c.x() + 8 * math.sin(th), c.y() - 8 * math.cos(th))
-        p.setPen(QPen(QColor("#777" if stale else "white"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor(LIME_LABEL if stale else LIME_LIGHT), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(mid, tip)                                               # the pointer
