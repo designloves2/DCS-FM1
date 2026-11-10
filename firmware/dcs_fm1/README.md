@@ -16,7 +16,7 @@ buttons `1..14` (= `B_*` + 1), encoders `20..26` (= `EN_*` + 20), MASTER `30`, k
 
 ## Host simulator build on this PC (what was actually done)
 
-No gcc here. Used: `pip install ziglang pillow`; a 40-line launcher `C:\AIm1-firmware	ools\cc.exe` that runs
+No gcc here. Used: `pip install ziglang pillow`; a 40-line launcher `C:\AI\fm1-firmware\tools\cc.exe` that runs
 `zig cc -target x86_64-windows-gnu`; `CC=...cc.exe python tools/build.py dcs_fm1 --host`. One local edit in the
 cloned fm1-base: `tools/gen_font.py` skips the `tnum` font feature when Pillow has no libraqm (digit widths differ
 slightly from a real build; irrelevant to the logic).
