@@ -1,0 +1,21 @@
+# DCS-FM1 Mapper (C#)
+
+Windows app that lives in the system tray and maps FM-1 buttons/knobs to DCS-BIOS controls.
+Port of the Python reference in `../dcsfm1/` (which stays as the test oracle).
+
+| Folder | What |
+| --- | --- |
+| `src/DcsFm1.Core` | protocol, DCS-BIOS, mapping engine, devices, firmware switching (no UI) |
+| `src/DcsFm1.App` | WPF app: main window, virtual FM-1, Firmware window, tray (NotifyIcon) |
+| `tests/DcsFm1.Core.Tests` | xUnit. Replays golden values produced by the Python reference |
+| `tools/gen_golden*.py` | regenerate the golden JSON files from the Python code |
+
+Build / test: `dotnet test DcsFm1.slnx` (.NET 10 SDK). Single-file build: `dotnet publish src\DcsFm1.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist` (or `publish.bat`).
+
+Run: `DcsFm1Mapper.exe` (window) | `--tray` (start hidden in the tray) | `--demo` (virtual FM-1 + fake DCS-BIOS, no hardware).
+Developer aids: `--screenshot FILE`, `--demo-shots DIR`, `--firmware-shot FILE`.
+
+Verified without hardware: protocol/engine behave like the Python reference on 4,400+ scenario steps; tray residency
+(no window with `--tray`, shell registers the icon, closing the window keeps the process, second start reuses it).
+NOT verified: real FM-1 USB-MIDI (NAudio/WinMM, SysEx), real DCS multicast, real M-Flasher flashing.
+Windows 11 hides new tray icons in the overflow: tray menu -> "Show icon next to the clock...".

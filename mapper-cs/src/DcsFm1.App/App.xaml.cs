@@ -76,6 +76,16 @@ public partial class App : Application
         if (!toTray || shot >= 0) MainWin.Show();
         UpdateTray();
         if (shot >= 0 && shot + 1 < e.Args.Length) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => SaveScreenshot(e.Args[shot + 1]));
+        int fwShot = Array.FindIndex(e.Args, a => a.Equals("--firmware-shot", StringComparison.OrdinalIgnoreCase));
+        if (fwShot >= 0 && fwShot + 1 < e.Args.Length)
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var w = new FirmwareWindow(Ctl);
+                w.Show();
+                w.UpdateLayout();
+                SavePng(w, (int)w.ActualWidth, (int)w.ActualHeight, e.Args[fwShot + 1]);
+                Quit();
+            });
         int shots = Array.FindIndex(e.Args, a => a.Equals("--demo-shots", StringComparison.OrdinalIgnoreCase));
         if (demo && shots >= 0 && shots + 1 < e.Args.Length) _ = DemoShots(e.Args[shots + 1]);
     }

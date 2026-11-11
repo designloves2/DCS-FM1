@@ -70,7 +70,8 @@ public partial class MainWindow : Window
 
     public void OpenFirmware()
     {
-        MessageBox.Show(this, "The firmware window is not built in this version yet.", "Firmware");
+        new FirmwareWindow(_ctl) { Owner = IsVisible ? this : null }.ShowDialog();
+        RefreshAll();
     }
 
     // ---- layout -------------------------------------------------------------------------------------------------------------------------
