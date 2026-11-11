@@ -15,7 +15,11 @@ public sealed class AppController : IDisposable
 
     private readonly ConcurrentQueue<(DeviceLink Link, byte[] Data)> _rx = new();
     private readonly List<IMidiPort> _ports = [];
+    private readonly Dictionary<IMidiPort, DeviceLink> _portLinks = [];
     private bool _learning;
+    private double _lastScan = -1e9, _lastAutoRun = -1e9;
+    private string? _savedJson;
+    private bool _autoRunNoted;
 
     public Catalog Catalog { get; }
     public Profile Profile { get; } = new();
@@ -27,7 +31,19 @@ public sealed class AppController : IDisposable
     public string? RxError { get; private set; }
     public List<string> Messages { get; } = [];
     public event Action<string>? MessageAdded;
-    public (string Uid, string Type, int Id)? PendingLearn { get; private set; }
+    private (string Uid, string Type, int Id)? _pending;
+    public (string Uid, string Type, int Id)? PendingLearn { get { lock (Gate) return _pending; } private set { lock (Gate) _pending = value; } }
+    /// <summary>One lock for profile, engine and decoder: the core thread, the DCS-BIOS receiver and the UI take turns on it.</summary>
+    public object Gate => Runtime.Lock;
+    /// <summary>Raised on the MIDI driver thread the moment bytes are queued: wakes the core thread.</summary>
+    public event Action? InputQueued;
+    private CoreLoop? _core;
+    public Func<double> Clock { get; set; } = () => Environment.TickCount64 / 1000.0;
+    /// <summary>The profile that is loaded at start and saved automatically (null: no persistence).</summary>
+    public string? ProfilePath { get; set; }
+    /// <summary>Press RUN by itself as soon as the profile is valid and every FM-1 of it is online.</summary>
+    public bool AutoRun { get; set; }
+    public double RescanEverySeconds { get; set; } = 3.0;
 
     public AppController(string? dcsBiosDir = null, bool multicast = true, int cmdPort = CommandSender.Port,
                          int exportPort = ExportReceiver.ExportPort, IMidiBackend? midi = null)
@@ -84,14 +100,18 @@ public sealed class AppController : IDisposable
     private void DeviceSeen(DeviceLink link)
     {
         string uid = link.Uid!;
-        if (Profile.Devices.All(d => d.DeviceId != uid))
-            Profile.Devices.Add(new DeviceProfile { DeviceId = uid, Alias = $"FM-1 {uid[..6]}" });
+        lock (Gate)
+        {
+            if (Profile.Devices.All(d => d.DeviceId != uid))
+                Profile.Devices.Add(new DeviceProfile { DeviceId = uid, Alias = $"FM-1 {uid[..6]}" });
+        }
         Note($"device {uid[..8]} connected");
     }
 
     public int ScanPorts()
     {
         ReleasePorts();
+        _lastScan = Clock();
         if (Midi is null) { Note("no MIDI backend"); return 0; }
         List<(int In, int Out, string Name)> pairs;
         try { pairs = MidiPairing.Pair(Midi.Inputs(), Midi.Outputs()); }
@@ -102,8 +122,9 @@ public sealed class AppController : IDisposable
             try { port = Midi.Open(i, o, name); }
             catch (Exception e) { Note($"cannot open {name}: {e.Message}"); continue; }
             var link = AddLink(port.Send);
-            port.BytesReceived += data => _rx.Enqueue((link, data));
+            port.BytesReceived += data => { _rx.Enqueue((link, data)); InputQueued?.Invoke(); };
             _ports.Add(port);
+            _portLinks[port] = link;
             link.Send(Msg.HelloReq);                    // a device that booted before the Mapper opened the port says HELLO again
             Note($"opened {name}");
         }
@@ -115,11 +136,18 @@ public sealed class AppController : IDisposable
     {
         foreach (var p in _ports) p.Dispose();
         _ports.Clear();
+        _portLinks.Clear();
         Runtime.Devices.Links.Clear();
         while (_rx.TryDequeue(out _)) { }
     }
 
-    /// <summary>Feed MIDI bytes that arrived on driver threads. Call from the UI thread every few ms.</summary>
+    /// <summary>Start the real-time thread (the app does; tests may call <see cref="Pump"/> by hand instead).</summary>
+    public void StartCore() => _core ??= new CoreLoop(this);
+
+    /// <summary>Feed MIDI bytes that arrived on driver threads to their links. Runs on the core thread.</summary>
+    public int ProcessInput() => Pump();
+
+    /// <summary>Feed queued MIDI bytes to their links (single consumer: the core thread, or a test).</summary>
     public int Pump()
     {
         int n = 0;
@@ -131,12 +159,86 @@ public sealed class AppController : IDisposable
         return n;
     }
 
+    // ---- background upkeep (call about once a second) ----------------------------------------------------------------------
+
+    /// <summary>
+    /// Hot-plug and housekeeping: replace dead ports and open newly plugged FM-1s (rescan at most every
+    /// <see cref="RescanEverySeconds"/>), start RUN by itself when asked, and save the profile when it changed.
+    /// </summary>
+    public void Maintain()
+    {
+        double now = Clock();
+        if (Midi is not null && now - _lastScan >= RescanEverySeconds)
+        {
+            bool faulted = _ports.Any(p => p.Faulted);
+            int want;
+            try { want = MidiPairing.Pair(Midi.Inputs(), Midi.Outputs()).Count; } catch (Exception) { want = _ports.Count; }
+            if (faulted || want != _ports.Count)
+            {
+                foreach (var p in _ports.Where(p => p.Faulted)) if (_portLinks.TryGetValue(p, out var l)) l.Closed = true;
+                Note(faulted ? "an FM-1 port failed (unplugged?): scanning again" : "FM-1 ports changed: scanning");
+                ScanPorts();
+            }
+            else _lastScan = now;
+        }
+        if (AutoRun && !Runtime.Engine.Running && now - _lastAutoRun >= 2.0)
+        {
+            _lastAutoRun = now;
+            var errs = Runtime.Run();
+            if (errs.Count == 0) { Note("RUN (automatic)"); _autoRunNoted = false; }
+            else if (!_autoRunNoted) { _autoRunNoted = true; Note($"automatic RUN waits: {errs[0]}"); }
+        }
+        SaveProfileIfChanged();
+    }
+
+    /// <summary>Load the saved profile (if any) so mappings survive restarts. Returns true when one was loaded.</summary>
+    public bool LoadSavedProfile()
+    {
+        if (ProfilePath is null || !File.Exists(ProfilePath)) { _savedJson = Profile.ToJson(); return false; }
+        try
+        {
+            LoadProfile(ProfilePath);
+            _savedJson = Profile.ToJson();
+            Note($"profile loaded: {Path.GetFileName(ProfilePath)}");
+            return true;
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or FormatException)
+        {
+            Note($"saved profile ignored: {e.Message}");
+            _savedJson = Profile.ToJson();
+            return false;
+        }
+    }
+
+    /// <summary>Write the profile when it differs from what was last saved (atomic: temp file, then replace).</summary>
+    public bool SaveProfileIfChanged()
+    {
+        if (ProfilePath is null) return false;
+        string json;
+        lock (Gate) json = Profile.ToJson();
+        if (json == _savedJson) return false;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(ProfilePath))!);
+            string tmp = ProfilePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, ProfilePath, overwrite: true);
+            _savedJson = json;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Note($"profile could not be saved: {e.Message}");
+            return false;
+        }
+    }
+
     public List<DeviceRow> Devices()
     {
         var eng = Runtime.Engine;
         var live = Runtime.ConnectedUids();
         var rows = new List<DeviceRow>();
-        foreach (var d in Profile.Devices)
+        lock (Gate) foreach (var d in Profile.Devices)
         {
             string st = "offline";
             if (live.Contains(d.DeviceId))
@@ -171,6 +273,11 @@ public sealed class AppController : IDisposable
 
     public Mapping Assign(string uid, string inputType, int inputId, string controlId)
     {
+        lock (Gate) return AssignLocked(uid, inputType, inputId, controlId);
+    }
+
+    private Mapping AssignLocked(string uid, string inputType, int inputId, string controlId)
+    {
         var dev = DeviceProfile(uid) ?? throw new KeyNotFoundException(uid);
         var ctrl = Catalog.ById[controlId];
         var used = dev.Mappings.Where(m => m.Display.Enabled).Select(m => m.Display.Page).ToHashSet();
@@ -188,8 +295,10 @@ public sealed class AppController : IDisposable
         return mp;
     }
 
-    public void DeleteMapping(string uid, string mappingId) =>
-        DeviceProfile(uid)?.Mappings.RemoveAll(m => m.MappingId == mappingId);
+    public void DeleteMapping(string uid, string mappingId)
+    {
+        lock (Gate) DeviceProfile(uid)?.Mappings.RemoveAll(m => m.MappingId == mappingId);
+    }
 
     // ---- profile files ----------------------------------------------------------------------------------------------------------
 
@@ -198,10 +307,13 @@ public sealed class AppController : IDisposable
     public void LoadProfile(string path)
     {
         var p = Profile.FromJson(File.ReadAllText(path));
-        Profile.ProfileName = p.ProfileName;
-        Profile.Aircraft = p.Aircraft;
-        Profile.Devices.Clear();                        // keep the object: runtime and engine share it
-        Profile.Devices.AddRange(p.Devices);
+        lock (Gate)
+        {
+            Profile.ProfileName = p.ProfileName;
+            Profile.Aircraft = p.Aircraft;
+            Profile.Devices.Clear();                    // keep the object: runtime and engine share it
+            Profile.Devices.AddRange(p.Devices);
+        }
     }
 
     // ---- run control --------------------------------------------------------------------------------------------------------------
@@ -221,6 +333,8 @@ public sealed class AppController : IDisposable
 
     public void Dispose()
     {
+        _core?.Dispose();
+        SaveProfileIfChanged();
         Runtime.Stop();
         ReleasePorts();
         Receiver.Dispose();

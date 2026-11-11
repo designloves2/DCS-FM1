@@ -6,6 +6,8 @@ namespace DcsFm1.Core;
 public interface IMidiPort : IDisposable
 {
     string Name { get; }
+    /// <summary>True after a send/receive failed (e.g. the unit was unplugged): the port is dead and gets replaced.</summary>
+    bool Faulted { get; }
     void Send(byte[] data);
     event Action<byte[]>? BytesReceived;
 }

@@ -9,14 +9,13 @@ public sealed class CommandSender : IDisposable
     public const string Host = "127.0.0.1";
     public const int Port = 7778;
 
-    private readonly UdpClient _udp = new();
-    private readonly IPEndPoint _to;
+    private readonly Socket _udp = new(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
     private bool _closed;
     public long SentCount { get; private set; }
     public long Failed { get; private set; }
     public Action<string>? Log { get; set; }
 
-    public CommandSender(string host = Host, int port = Port) => _to = new IPEndPoint(IPAddress.Parse(host), port);
+    public CommandSender(string host = Host, int port = Port) => _udp.Connect(new IPEndPoint(IPAddress.Parse(host), port));   // connected: no per-send address work
 
     /// <summary>Returns false (and counts it) on failure; never reports false success.</summary>
     public bool Send(byte[] datagram)
@@ -24,7 +23,7 @@ public sealed class CommandSender : IDisposable
         if (_closed) { Failed++; return false; }
         try
         {
-            _udp.Send(datagram, datagram.Length, _to);
+            _udp.Send(datagram);
             SentCount++;
             return true;
         }
@@ -79,10 +78,11 @@ public sealed class ExportReceiver : IDisposable
             s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership,
                               new MulticastOption(IPAddress.Parse(_group), IPAddress.Any));
         s.ReceiveTimeout = 200;
+        s.ReceiveBufferSize = 1 << 20;                   // never drop a DCS-BIOS frame while the thread is busy
         BoundPort = ((IPEndPoint)s.LocalEndPoint!).Port;
         _sock = s;
         _stop = false;
-        _thread = new Thread(Run) { IsBackground = true, Name = "dcsbios-rx" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "dcsbios-rx", Priority = ThreadPriority.AboveNormal };
         _thread.Start();
     }
 

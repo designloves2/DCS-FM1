@@ -10,7 +10,9 @@ public partial class App : Application
 {
     private Mutex? _single;
     private EventWaitHandle? _showEvent;
-    private DispatcherTimer? _pump, _tick, _slow;
+    private DispatcherTimer? _ui;
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
     public AppController Ctl { get; private set; } = null!;
     public TrayHost Tray { get; private set; } = null!;
@@ -25,6 +27,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        timeBeginPeriod(1);                                       // 1 ms timer resolution for the whole process
+        Core.Warmup.Run();                                        // pre-JIT the hot path
         // one Mapper per user: a second start just brings the first one to the front
         _single = new Mutex(true, @"Local\DcsFm1Mapper", out bool first);
         if (!first)
@@ -36,8 +40,21 @@ public partial class App : Application
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DcsFm1MapperShow");
         new Thread(() => { while (_showEvent.WaitOne()) Dispatcher.BeginInvoke(ShowMain); }) { IsBackground = true }.Start();
 
+        bool bench = e.Args.Contains("--bench", StringComparer.OrdinalIgnoreCase);
         bool demo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase);
-        if (demo)
+        System.Net.Sockets.UdpClient? benchListener = null;
+        Core.Simulation.LoopbackBackend? loopback = null;
+        int benchExport = 0;
+        if (bench)
+        {
+            using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                benchExport = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint!).Port;
+            benchListener = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+            loopback = new Core.Simulation.LoopbackBackend(Convert.FromHexString(VirtualUid));
+            Ctl = new AppController(multicast: false, cmdPort: ((System.Net.IPEndPoint)benchListener.Client.LocalEndPoint!).Port, exportPort: benchExport, midi: loopback);
+        }
+        else
+                if (demo)
         {
             int exportPort;
             using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
@@ -61,15 +78,29 @@ public partial class App : Application
         MainWin.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
             Tray.CurrentIcon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
 
-        _pump = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(5) };
-        _pump.Tick += (_, _) => Ctl.Pump();                       // MIDI bytes -> links, on the UI thread
-        _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _tick.Tick += (_, _) => Ctl.Runtime.Tick();
-        _slow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _slow.Tick += (_, _) => { foreach (var c in Ctl.Runtime.CheckConnections()) Ctl.Note(c); UpdateTray(); };
-        _pump.Start(); _tick.Start(); _slow.Start();
+        // the real-time path (MIDI -> engine -> DCS-BIOS) lives on its own thread; the UI timer below only refreshes the tray
+        Ctl.StartCore();
+        _ui = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _ui.Tick += (_, _) => UpdateTray();
+        _ui.Start();
 
-        if (demo) SeedDemo();
+        if (bench)
+        {
+            VDev = loopback!.Device;
+            Ctl.ScanPorts();
+            for (int w = 0; w < 200 && !Ctl.Devices().Any(d => d.Uid == VirtualUid); w++) Thread.Sleep(10);   // core thread registers the device
+            Ctl.Assign(VirtualUid, "encoder", 20, "AMPCD_BRT_CTL");
+            DispatcherTimer? rt = null;
+            rt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            rt.Tick += (_, _) => { rt!.Stop(); Ctl.Run(); };
+            rt.Start();
+            OpenVirtualPanel();                                   // the UI is alive and animating while we measure
+            int bi = Array.FindIndex(e.Args, a => a.Equals("--bench", StringComparison.OrdinalIgnoreCase));
+            string outp = bi + 1 < e.Args.Length ? e.Args[bi + 1] : "bench.txt";
+            int Arg(string name, int dflt) { int k = Array.FindIndex(e.Args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase)); return k >= 0 && k + 1 < e.Args.Length ? int.Parse(e.Args[k + 1]) : dflt; }
+            Bench.Start(Ctl, loopback, benchListener!, benchExport, outp, Arg("--bench-load", 0), Arg("--bench-n", 400), () => Dispatcher.BeginInvoke(Quit));
+        }
+        else if (demo) SeedDemo();
         else Ctl.ScanPorts();
         bool toTray = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         int shot = Array.FindIndex(e.Args, a => a.Equals("--screenshot", StringComparison.OrdinalIgnoreCase));
@@ -195,7 +226,7 @@ public partial class App : Application
     public void Quit()
     {
         Quitting = true;
-        _pump?.Stop(); _tick?.Stop(); _slow?.Stop();
+        _ui?.Stop();
         _biosTimer?.Stop();
         _fakeBios?.Dispose();
         Tray.Dispose();
@@ -205,6 +236,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        timeEndPeriod(1);
         _single?.Dispose();
         base.OnExit(e);
     }

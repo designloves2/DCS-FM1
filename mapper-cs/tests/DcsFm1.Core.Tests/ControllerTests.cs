@@ -11,6 +11,7 @@ public class ControllerTests
         public string Name { get; } = name;
         public event Action<byte[]>? BytesReceived;
         public bool Disposed;
+        public bool Faulted { get; set; }
         public readonly List<byte[]> Sent = [];
         public void Raise(byte[] b) => BytesReceived?.Invoke(b);
         public void Send(byte[] d) { Sent.Add(d); dev.Feed(d); }

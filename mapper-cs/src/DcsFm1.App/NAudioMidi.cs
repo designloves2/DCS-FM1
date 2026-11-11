@@ -36,11 +36,19 @@ public sealed class NAudioPort : IMidiPort
             throw;
         }
         _in.SysexMessageReceived += (_, e) => BytesReceived?.Invoke(e.SysexBytes);
+        _in.ErrorReceived += (_, _) => { };
         _in.CreateSysexBuffers(4096, 8);
         _in.Start();
     }
 
-    public void Send(byte[] data) => _out.SendBuffer(data);
+    public bool Faulted { get; private set; }
+
+    public void Send(byte[] data)
+    {
+        if (Faulted) return;
+        try { _out.SendBuffer(data); }
+        catch (Exception e) when (e is NAudio.MmException or InvalidOperationException or ObjectDisposedException) { Faulted = true; }   // unplugged
+    }
 
     public void Dispose()
     {
