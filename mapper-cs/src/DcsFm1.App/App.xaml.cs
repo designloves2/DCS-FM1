@@ -1,6 +1,8 @@
 ﻿using System.Windows;
 using System.Windows.Threading;
 using DcsFm1.Core;
+using DcsFm1.Core.DcsBios;
+using DcsFm1.Core.Simulation;
 
 namespace DcsFm1.App;
 
@@ -14,6 +16,11 @@ public partial class App : Application
     public TrayHost Tray { get; private set; } = null!;
     public MainWindow MainWin { get; private set; } = null!;
     public bool Quitting { get; private set; }
+    public VirtualFm1? VDev { get; private set; }
+    public VirtualPanelWindow? PanelWin { get; private set; }
+    public const string VirtualUid = "a1b2c3d4e5f60718";
+    private FakeDcsBios? _fakeBios;
+    private DispatcherTimer? _biosTimer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -29,7 +36,20 @@ public partial class App : Application
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DcsFm1MapperShow");
         new Thread(() => { while (_showEvent.WaitOne()) Dispatcher.BeginInvoke(ShowMain); }) { IsBackground = true }.Start();
 
-        Ctl = new AppController(midi: new NAudioBackend());
+        bool demo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase);
+        if (demo)
+        {
+            int exportPort;
+            using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                exportPort = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint!).Port;
+            var cat = Catalog.LoadModule(AppController.Module);
+            _fakeBios = new FakeDcsBios(cat, exportPort, "AMPCD_BRT_CTL");
+            Ctl = new AppController(multicast: false, cmdPort: _fakeBios.CommandPort, exportPort: exportPort);
+            _biosTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _biosTimer.Tick += (_, _) => { _fakeBios.Poll(); _fakeBios.Broadcast(); };
+            _biosTimer.Start();
+        }
+        else Ctl = new AppController(midi: new NAudioBackend());
         Ctl.StartDcsBios();
         Tray = new TrayHost();
         MainWin = new MainWindow(Ctl);
@@ -49,12 +69,84 @@ public partial class App : Application
         _slow.Tick += (_, _) => { foreach (var c in Ctl.Runtime.CheckConnections()) Ctl.Note(c); UpdateTray(); };
         _pump.Start(); _tick.Start(); _slow.Start();
 
-        Ctl.ScanPorts();
+        if (demo) SeedDemo();
+        else Ctl.ScanPorts();
         bool toTray = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         int shot = Array.FindIndex(e.Args, a => a.Equals("--screenshot", StringComparison.OrdinalIgnoreCase));
         if (!toTray || shot >= 0) MainWin.Show();
         UpdateTray();
         if (shot >= 0 && shot + 1 < e.Args.Length) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => SaveScreenshot(e.Args[shot + 1]));
+        int shots = Array.FindIndex(e.Args, a => a.Equals("--demo-shots", StringComparison.OrdinalIgnoreCase));
+        if (demo && shots >= 0 && shots + 1 < e.Args.Length) _ = DemoShots(e.Args[shots + 1]);
+    }
+
+    public VirtualFm1 AttachVirtual()
+    {
+        if (VDev is not null) return VDev;
+        VirtualFm1 dev = null!;
+        DeviceLink link = null!;
+        link = Ctl.AddLink(b => dev.Feed(b));
+        dev = new VirtualFm1(b => link.Feed(b), Convert.FromHexString(VirtualUid));
+        VDev = dev;
+        dev.Boot();
+        return dev;
+    }
+
+    public void OpenVirtualPanel()
+    {
+        var dev = AttachVirtual();
+        if (PanelWin is { IsLoaded: true }) { PanelWin.Show(); PanelWin.Activate(); return; }
+        PanelWin = new VirtualPanelWindow(dev);
+        PanelWin.Show();
+    }
+
+    /// <summary>Demo: a virtual FM-1 with the SELECT knob on the AMPCD brightness and button 1 on a real toggle switch.</summary>
+    private void SeedDemo()
+    {
+        AttachVirtual();
+        Ctl.Assign(VirtualUid, "encoder", 20, "AMPCD_BRT_CTL").Display.Label = "AMPCD BRT";
+        var sw = Ctl.Catalog.Controls.FirstOrDefault(c => c.Outputs.Count > 0 && c.Outputs[0].Type == "integer" && c.Outputs[0].MaxValue == 1
+                                                          && c.Inputs.Any(i => i.Interface == "action" && i.Argument == "TOGGLE"));
+        if (sw is not null) Ctl.Assign(VirtualUid, "button", 1, sw.Identifier).Display.Label = sw.Identifier.Length > 16 ? sw.Identifier[..16] : sw.Identifier;
+        DispatcherTimer? t = null;
+        t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        t.Tick += (_, _) => { t!.Stop(); Ctl.Run(); UpdateTray(); };
+        t.Start();
+        OpenVirtualPanel();
+    }
+
+    private static void SavePng(System.Windows.Media.Visual v, int w, int h, string path)
+    {
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(v);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var f = System.IO.File.Create(path);
+        enc.Save(f);
+    }
+
+    /// <summary>Developer aid: drive the virtual FM-1 like a user (knob, toggle) and save the panel as PNGs.</summary>
+    private async Task DemoShots(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        await Task.Delay(1500);
+        var dev = VDev!;
+        var panel = PanelWin!.Panel;
+        panel.UpdateLayout();
+        void Shot(string name) => SavePng(panel, (int)panel.ActualWidth, (int)panel.ActualHeight, System.IO.Path.Combine(dir, name));
+        Shot("cs_1_start.png");
+        for (int i = 0; i < 3; i++) { dev.Turn(20, 1); await Task.Delay(120); }
+        await Task.Delay(700);
+        Shot("cs_2_knob.png");
+        dev.Press(1); await Task.Delay(100); dev.Release(1); await Task.Delay(700);
+        Shot("cs_3_toggle_on.png");
+        dev.Press(1); await Task.Delay(100); dev.Release(1); await Task.Delay(700);
+        Shot("cs_4_toggle_off.png");
+        Ctl.Note($"fake DCS-BIOS last command: {_fakeBios?.Last}; commands sent: {Ctl.Runtime.Engine.Sent}");
+        int online = Ctl.Devices().Count(d => d.State == "online");
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "cs_demo.txt"),
+                                    string.Join(Environment.NewLine, $"last={_fakeBios?.Last}", $"sent={Ctl.Runtime.Engine.Sent}", $"online={online}"));
+        Quit();
     }
 
     /// <summary>Developer aid: render the main window to a PNG and quit (no screen capture needed).</summary>
@@ -94,6 +186,8 @@ public partial class App : Application
     {
         Quitting = true;
         _pump?.Stop(); _tick?.Stop(); _slow?.Stop();
+        _biosTimer?.Stop();
+        _fakeBios?.Dispose();
         Tray.Dispose();
         Ctl.Dispose();
         Shutdown();

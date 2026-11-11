@@ -97,6 +97,7 @@ public partial class MainWindow : Window
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(Btn("Scan FM-1", (_, _) => { _ctl.ScanPorts(); RefreshAll(); }));
+        buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
         buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));
         buttons.Children.Add(Btn("Load profile", (_, _) => LoadProfile()));
         buttons.Children.Add(Btn("Save profile", (_, _) => SaveProfile()));
