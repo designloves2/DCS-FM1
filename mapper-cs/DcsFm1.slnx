@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/DcsFm1.App/DcsFm1.App.csproj" />
     <Project Path="src/DcsFm1.Core/DcsFm1.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
