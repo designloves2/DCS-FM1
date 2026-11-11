@@ -123,3 +123,26 @@ public class ControllerTests
         }
     }
 }
+
+public class ControllerUpkeepTests
+{
+    [Fact]
+    public void ProfileSavesAndReloads()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"fm1prof_{Guid.NewGuid():N}.json");
+        try
+        {
+            using (var c = new AppController(multicast: false, cmdPort: 1, exportPort: 0))
+            {
+                c.ProfilePath = path;
+                c.Profile.ProfileName = "mine";
+                Assert.True(c.SaveProfileIfChanged());
+                Assert.False(c.SaveProfileIfChanged());       // unchanged: no rewrite
+            }
+            using var d = new AppController(multicast: false, cmdPort: 1, exportPort: 0) { ProfilePath = path };
+            Assert.True(d.LoadSavedProfile());
+            Assert.Equal("mine", d.Profile.ProfileName);
+        }
+        finally { File.Delete(path); }
+    }
+}

@@ -67,6 +67,19 @@ public partial class App : Application
             _biosTimer.Start();
         }
         else Ctl = new AppController(midi: new NAudioBackend());
+        if (!bench && !demo)                                      // real use: keep mappings between sessions, start RUN by itself
+        {
+            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DCS-FM1");
+            Ctl.ProfilePath = System.IO.Path.Combine(dir, "profile.json");
+            Ctl.AutoRun = true;
+            Ctl.LoadSavedProfile();
+            string logs = System.IO.Path.Combine(dir, "logs");
+            System.IO.Directory.CreateDirectory(logs);
+            string log = System.IO.Path.Combine(logs, "error.log");
+            void Log(string m) { try { System.IO.File.AppendAllText(log, $"{DateTime.Now:s} {m}{Environment.NewLine}"); } catch { } }
+            DispatcherUnhandledException += (_, ev) => { Log(ev.Exception.ToString()); ev.Handled = true; };
+            AppDomain.CurrentDomain.UnhandledException += (_, ev) => Log(ev.ExceptionObject.ToString() ?? "unhandled");
+        }
         Ctl.StartDcsBios();
         Tray = new TrayHost();
         MainWin = new MainWindow(Ctl);
