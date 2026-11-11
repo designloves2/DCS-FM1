@@ -19,3 +19,9 @@ Verified without hardware: protocol/engine behave like the Python reference on 4
 (no window with `--tray`, shell registers the icon, closing the window keeps the process, second start reuses it).
 NOT verified: real FM-1 USB-MIDI (NAudio/WinMM, SysEx), real DCS multicast, real M-Flasher flashing.
 Windows 11 hides new tray icons in the overflow: tray menu -> "Show icon next to the clock...".
+
+## Real-time path and persistence
+- FM-1 input -> engine -> DCS-BIOS command runs on its own thread (`CoreLoop`), woken by the MIDI driver; the UI is never on this path.
+  Measured with `DcsFm1Mapper.exe --bench out.txt [--bench-load 10]` (loopback virtual FM-1): p99 0.33 ms quiet, 2.05 ms under heavy CPU load (was 18.3 / 25.7 ms).
+- Start-up warm-up (pre-JIT) and 1 ms timer resolution.
+- Profile autosaved to `%APPDATA%\DCS-FM1\profile.json`, errors logged to `%APPDATA%\DCS-FM1\logs\error.log`, RUN starts automatically, FM-1 hot-plug rescan every 3 s.
