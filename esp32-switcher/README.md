@@ -20,6 +20,7 @@ Plug the ESP32-S3 into an FM-1 by USB (no PC) and switch its firmware:
 |---|---|
 | `core/` rules (state machine, naming, verify) | done, host tests pass (`test/build_test.bat`) |
 | Board: ESP32-S3 QFN56 rev0.2, 16 MB flash, 8 MB PSRAM, native USB on COM4 | checked (read only) |
+| `pio/` on-board self-test (virtual FM-1 in PSRAM): flashed to the ESP32-S3, 14/14 checks pass | done (image size 256 KB in the test; board backup kept locally, not committed) |
 | `main/` USB host + JieLi download protocol, storage on flash, button/LED UI | **not written: needs a real FM-1** (download-mode entry, USB protocol) |
 | ESP-IDF toolchain | not installed (large download, ask first) |
 

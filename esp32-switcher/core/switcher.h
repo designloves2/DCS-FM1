@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifndef SW_FLASH_SIZE
 #define SW_FLASH_SIZE (1u << 20)      /* FM-1: 1 MiB SPI NOR */
+#endif
 #define SW_MAX_BACKUPS 8
 
 typedef enum { SW_IDLE, SW_BACKUP, SW_VERIFY_BACKUP, SW_WRITE, SW_VERIFY_WRITE, SW_DONE, SW_ERROR } sw_state;

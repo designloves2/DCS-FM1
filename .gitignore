@@ -3,3 +3,5 @@ __pycache__/
 firmware/dcs_fm1/test/out/
 demo_shots/
 esp32-switcher/test/out/
+esp32-switcher/board_backup/
+esp32-switcher/pio/.pio/
