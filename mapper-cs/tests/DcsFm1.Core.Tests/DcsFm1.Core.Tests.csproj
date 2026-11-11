@@ -21,6 +21,7 @@
   <ItemGroup>
     <None Update="golden.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="golden_bios.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="golden_engine.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\DcsFm1.Core\DcsFm1.Core.csproj" />
   </ItemGroup>
 
