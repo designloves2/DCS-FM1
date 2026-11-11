@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 firmware/dcs_fm1/test/out/
 demo_shots/
+esp32-switcher/test/out/
