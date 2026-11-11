@@ -34,6 +34,12 @@ public partial class MainWindow : Window
     public MainWindow(AppController ctl)
     {
         InitializeComponent();
+        DarkTitleBar.Apply(this);
+        // the implicit Window style does not reach this subclass: take the Python look explicitly
+        Background = (Brush)FindResource("Win");
+        Foreground = (Brush)FindResource("Fg");
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 12;
         _ctl = ctl;
         Content = BuildUi();
         FillControls();
@@ -82,7 +88,7 @@ public partial class MainWindow : Window
         var t = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 8, 3) };
         Grid.SetRow(t, row); Grid.SetColumn(t, 0);
         Grid.SetRow(el, row); Grid.SetColumn(el, 1);
-        if (el is FrameworkElement fe) fe.Margin = new Thickness(0, 3, 0, 3);
+        if (el is FrameworkElement fe) fe.Margin = new Thickness(0, 2, 0, 2);
         g.Children.Add(t); g.Children.Add(el);
     }
 
@@ -143,7 +149,7 @@ public partial class MainWindow : Window
         DockPanel.SetDock(bar, Dock.Top);
         mid.Children.Add(bar);
         mid.Children.Add(BuildEditor());
-        _table.Height = 190;
+        _table.Height = 170;
         var gv = new GridView();
         foreach (var (h, w, path) in new[] { ("Input", 90, "Input"), ("Control", 170, "Control"), ("CW / Press", 90, "A1"), ("CCW / Release", 100, "A2"), ("Long", 70, "A3"), ("Display", 110, "Disp") })
             gv.Columns.Add(new GridViewColumn { Header = h, Width = w, DisplayMemberBinding = new System.Windows.Data.Binding(path) });
@@ -228,10 +234,19 @@ public partial class MainWindow : Window
     private void RefreshStatus()
     {
         string st = _ctl.DcsBiosState();
-        _bios.Text = $"DCS-BIOS: {st}  ({_ctl.Catalog.Controls.Count} controls)";
-        _bios.Foreground = st switch { "live" => Brushes.LimeGreen, "error" => Brushes.IndianRed, _ => Brushes.Orange };
+        var col = st switch { "live" => "#3a8a2a", "error" => "#aa2222", _ => "#b85000" };
+        _bios.Inlines.Clear();
+        _bios.Inlines.Add("DCS-BIOS: ");
+        _bios.Inlines.Add(new System.Windows.Documents.Run(st) { FontWeight = FontWeights.Bold, Foreground = (Brush)new BrushConverter().ConvertFromString(col)! });
+        _bios.Inlines.Add($"  ({_ctl.Catalog.Controls.Count} controls)");
         int online = _ctl.Devices().Count(d => d.State == "online");
-        _devs.Text = $"FM-1 online: {online}   {(_ctl.Runtime.Engine.Running ? "RUNNING" : "stopped")}";
+        _devs.Inlines.Clear();
+        _devs.Inlines.Add("FM-1 online: ");
+        _devs.Inlines.Add(new System.Windows.Documents.Run(online.ToString()) { FontWeight = FontWeights.Bold });
+        _devs.Inlines.Add("   ");
+        if (_ctl.Runtime.Engine.Running)
+            _devs.Inlines.Add(new System.Windows.Documents.Run("RUNNING") { FontWeight = FontWeights.Bold, Foreground = (Brush)new BrushConverter().ConvertFromString("#3a8a2a")! });
+        else _devs.Inlines.Add("stopped");
         if (_ctl.PendingLearn is { } p && p.Uid == _uid && _input.Text.StartsWith("Learning")) _input.Text = $"Input: {p.Type} {p.Id}  (choose a control, then Assign)";
         var rows = _ctl.Devices();
         if (_devList.Items.Count != rows.Count || rows.Select((r, i) => DevText(r) != (string)((ListBoxItem)_devList.Items[i]).Content).Any())
@@ -252,6 +267,7 @@ public partial class MainWindow : Window
             if (r.Uid == keep) it.IsSelected = true;
         }
         _building = false;
+        if (_uid is null && _devList.Items.Count > 0) _devList.SelectedIndex = 0;      // the only FM-1 is selected for you
     }
 
     private sealed record TableRow(string Id, string Input, string Control, string A1, string A2, string A3, string Disp);

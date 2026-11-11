@@ -12,6 +12,7 @@ public sealed class VirtualPanelWindow : Window
     public VirtualPanelWindow(VirtualFm1 dev)
     {
         Title = "Virtual FM-1";
+        DarkTitleBar.Apply(this);
         Width = 1000; Height = 640; MinWidth = 435; MinHeight = 270;
         Background = new SolidColorBrush(Color.FromRgb(0x0c, 0x0c, 0x0e));
         Panel = new VirtualPanel(dev);

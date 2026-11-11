@@ -157,8 +157,8 @@ public partial class App : Application
                                                                     System.Windows.Media.PixelFormats.Pbgra32);
         var back = new System.Windows.Media.DrawingVisual();          // the Fluent window backdrop is not part of the visual tree
         using (var dc = back.RenderOpen())
-            dc.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x20, 0x20, 0x20)), null,
-                             new Rect(0, 0, MainWin.ActualWidth, MainWin.ActualHeight));
+            dc.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2b, 0x2b, 0x2b)), null,
+                             new Rect(0, 0, MainWin.ActualWidth, MainWin.ActualHeight));   // (the window brush is drawn by Render too)
         bmp.Render(back);
         bmp.Render(MainWin);
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
