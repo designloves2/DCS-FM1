@@ -31,3 +31,9 @@ The **mode button** (main window or tray) switches by hand between DCS and Macro
 FM-1 inputs type keys and mouse actions, per foreground app (`*` = all other apps). Actions are made by pressing the keys (scan), recording, or picking from lists (hooks are active only while scanning or recording);
 saved to `%APPDATA%\DCS-FM1\macros.json`. Same firmware for both modes. Programs run as administrator ignore the
 input unless the Mapper is run as administrator too.
+
+## 다른 PC에서 쓰기
+
+릴리즈(설치 파일·포터블)에는 M-Flasher와 DCS 펌웨어가 함께 들어 있습니다(라이선스는 `licenses` 폴더). 「⇄ 펌웨어 전환」만 누르면
+백업 후 설치합니다. 이미 DCS 펌웨어인 FM-1을 다른 PC에서 되돌리려면, 처음 설치한 PC의 백업 폴더
+(`문서\DCS-FM1\backups`)를 함께 옮겨야 합니다.

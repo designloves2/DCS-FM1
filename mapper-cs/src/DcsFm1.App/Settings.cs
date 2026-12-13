@@ -22,10 +22,13 @@ public sealed class Settings
         var s = new Settings();
         try { s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? s; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { /* first run: defaults */ }
-        if (s.DcsPackage.Length == 0)
+        // a remembered path that is gone (another PC, a moved portable folder) falls back to what ships with the Mapper
+        if (s.MFlasherExe.Length > 0 && !File.Exists(s.MFlasherExe)) s.MFlasherExe = "";
+        if (!File.Exists(s.DcsPackage))
         {
-            const string guess = @"C:\AI\fm1-firmware\fm1-base\dcs_fm1\build\dcsfm1.fwsc";
-            if (File.Exists(guess)) s.DcsPackage = guess;
+            string bundled = Path.Combine(AppContext.BaseDirectory, "dcsfm1.fwsc");
+            const string built = @"C:\AI\fm1-firmware\fm1-base\dcs_fm1\build\dcsfm1.fwsc";
+            s.DcsPackage = File.Exists(bundled) ? bundled : File.Exists(built) ? built : "";
         }
         if (s.BackupDir.Length == 0) s.BackupDir = DefaultBackupDir();
         const string made = @"C:\AI\fm1-firmware\backups";          // backups made before the Mapper had this window
