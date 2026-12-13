@@ -176,6 +176,18 @@ public sealed class FirmwareTests : IDisposable
     // ---- the install gate -------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void Switch_GoesToDcs_AndBack()
+    {
+        var orig = (byte[])_fake.Flash.Clone();
+        _mgr.Switch(_dcs);                       // backs up by itself, then installs
+        Assert.Equal("FM-1_7700", _fake.Firmware);
+        _mgr.Switch(_dcs);                       // back to what was there before
+        Assert.Equal(orig, _fake.Flash);
+        Assert.Equal(2, _fake.Writes);
+        Assert.Equal(2, _asked.Count);           // one confirmation per switch
+    }
+
+    [Fact]
     public void NoBackup_NoInstall()
     {
         var before = (byte[])_fake.Flash.Clone();

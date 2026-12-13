@@ -28,6 +28,8 @@ public sealed class Settings
             if (File.Exists(guess)) s.DcsPackage = guess;
         }
         if (s.BackupDir.Length == 0) s.BackupDir = DefaultBackupDir();
+        const string made = @"C:\AI\fm1-firmware\backups";          // backups made before the Mapper had this window
+        if (s.BackupDir == DefaultBackupDir() && !Directory.Exists(s.BackupDir) && Directory.Exists(made)) s.BackupDir = made;
         return s;
     }
 

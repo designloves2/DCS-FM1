@@ -68,9 +68,11 @@ public partial class MainWindow : Window
         }
     }
 
-    public void OpenFirmware()
+    public void OpenFirmware(bool switchNow = false)
     {
-        new FirmwareWindow(_ctl) { Owner = IsVisible ? this : null }.ShowDialog();
+        var window = new FirmwareWindow(_ctl) { Owner = IsVisible ? this : null };
+        if (switchNow) window.ContentRendered += (_, _) => window.Switch();
+        window.ShowDialog();
         RefreshAll();
     }
 
@@ -109,6 +111,7 @@ public partial class MainWindow : Window
         buttons.Children.Add(mode);
         buttons.Children.Add(Btn("Scan FM-1", (_, _) => { _ctl.ScanPorts(); RefreshAll(); }));
         buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
+        buttons.Children.Add(Btn("⇄ 펌웨어 전환", (_, _) => OpenFirmware(switchNow: true)));
         buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));
         buttons.Children.Add(Btn("Load profile", (_, _) => LoadProfile()));
         buttons.Children.Add(Btn("Save profile", (_, _) => SaveProfile()));

@@ -20,7 +20,28 @@ public sealed class FirmwareWindow : Window
     private readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 6, 0, 6), Minimum = 0, Maximum = 1 };
     private readonly TextBox _log = new() { IsReadOnly = true, FontFamily = new System.Windows.Media.FontFamily("Consolas"), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
     private readonly List<Button> _buttons = [];
+    private readonly ListBox _backups = new() { Height = 130, Margin = new Thickness(0, 2, 0, 6) };
     private bool _busy;
+
+    private sealed record Entry(BackupRecord Record)
+    {
+        public override string ToString() =>
+            $"{(Record.Saved.Length > 0 ? Record.Saved : File.GetLastWriteTime(Record.BinPath).ToString("yyyy-MM-dd HH:mm"))}   " +
+            $"{(Record.Firmware.Length > 0 ? Record.Firmware : "알 수 없는 펌웨어")}   기기 {Record.UnitId}   [{Path.GetFileName(Path.GetDirectoryName(Record.BinPath))}]";
+    }
+
+    /// <summary>Every verified backup under the backup folder, newest first (no USB access).</summary>
+    private void ListBackups()
+    {
+        string dir = _dir.Text.Trim();
+        _backups.Items.Clear();
+        try
+        {
+            foreach (var r in new FirmwareManager(new MFlasher(new ProcessRunner(""), _ => { }), dir).Backups().AsEnumerable().Reverse())
+                _backups.Items.Add(new Entry(r));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Append("백업 폴더를 읽지 못했습니다: " + e.Message); }
+    }
 
     public FirmwareWindow(AppController ctl)
     {
@@ -37,6 +58,8 @@ public sealed class FirmwareWindow : Window
         _bar.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
         _bar.BorderThickness = new Thickness(0);
         Content = Build();
+        _dir.TextChanged += (_, _) => ListBackups();
+        ListBackups();
         // the Mapper must not hold the unit's MIDI ports while M-Flasher works
         _ctl.Stop();
         _ctl.ReleasePorts();
@@ -69,16 +92,25 @@ public sealed class FirmwareWindow : Window
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var (text, fn) in new (string, Action)[]
-                 { ("Check unit", Detect), ("1  Back up current firmware", Backup), ("2  Install DCS firmware", Install),
-                   ("3  Restore a backup...", Restore), ("4  Restore M-VAVE stock", Stock) })
+                 { ("기기 확인", Detect), ("지금 상태 백업", Backup), ("DCS 펌웨어 설치", Install),
+                   ("선택한 백업 복원", Restore), ("M-VAVE 순정 복원", Stock) })
         {
             var b = new Button { Content = text, Margin = new Thickness(0, 0, 6, 0) };
             b.Click += (_, _) => fn();
             _buttons.Add(b);
             row.Children.Add(b);
         }
+        var swap = new Button { Content = "⇄  펌웨어 전환 (DCS ↔ 이전)", FontSize = 16, FontWeight = FontWeights.Bold, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 0, 8) };
+        swap.Click += (_, _) => Switch();
+        _buttons.Add(swap);
+        DockPanel.SetDock(swap, Dock.Top); root.Children.Add(swap);
         DockPanel.SetDock(row, Dock.Top); root.Children.Add(row);
         DockPanel.SetDock(_bar, Dock.Top); root.Children.Add(_bar);
+        var list = new DockPanel();
+        var head = new TextBlock { Text = "저장된 백업 (최신 순): 하나를 고르고 「선택한 백업 복원」", Margin = new Thickness(0, 0, 0, 2) };
+        DockPanel.SetDock(head, Dock.Top); list.Children.Add(head);
+        list.Children.Add(_backups);
+        DockPanel.SetDock(list, Dock.Top); root.Children.Add(list);
         root.Children.Add(_log);
         return root;
     }
@@ -145,6 +177,7 @@ public sealed class FirmwareWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 SetBusy(false);
+                ListBackups();
                 if (err is null) Append("Done.");
                 else { Append("ERROR: " + err); MessageBox.Show(this, err, "Firmware", MessageBoxButton.OK, MessageBoxImage.Warning); }
             });
@@ -165,15 +198,15 @@ public sealed class FirmwareWindow : Window
         });
     });
 
+    public void Switch() { string p = _dcs.Text.Trim(); Run(m => m.Switch(p)); }
     private void Backup() => Run(m => m.BackupCurrent());
     private void Install() { string p = _dcs.Text.Trim(); Run(m => m.InstallDcs(p)); }
     private void Stock() { string p = _stock.Text.Trim(); Run(m => m.RestoreStock(p)); }
 
     private void Restore()
     {
-        var d = new OpenFileDialog { Filter = "Backups (*.bin)|*.bin", InitialDirectory = Directory.Exists(_dir.Text) ? _dir.Text : null };
-        if (d.ShowDialog(this) != true) return;
-        string path = d.FileName;
+        if (_backups.SelectedItem is not Entry entry) { Append("위 목록에서 복원할 백업을 먼저 고르세요."); return; }
+        string path = entry.Record.BinPath;
         Run(m => m.RestoreBackup(path));
     }
 }

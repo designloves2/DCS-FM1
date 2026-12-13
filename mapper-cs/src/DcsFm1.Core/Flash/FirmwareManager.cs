@@ -81,7 +81,7 @@ public sealed class FirmwareManager
     {
         var res = new List<BackupRecord>();
         if (!Directory.Exists(BackupDir)) return res;
-        foreach (var jp in Directory.EnumerateFiles(BackupDir, "*.json").OrderBy(p => p, StringComparer.Ordinal))
+        foreach (var jp in Directory.EnumerateFiles(BackupDir, "*.json", SearchOption.AllDirectories).OrderBy(File.GetLastWriteTimeUtc))
         {
             try
             {
@@ -174,6 +174,30 @@ public sealed class FirmwareManager
         }
         _mf.Firmware(stockPackage, withBootloader);
         _log("Stock firmware installed. The unit restarts.");
+    }
+
+    /// <summary>
+    /// One-button switch. The unit runs the DCS firmware: put back the newest backup of anything else. It runs anything
+    /// else: back that up (unless already done) and install the DCS firmware. The one confirmation stays.
+    /// </summary>
+    public void Switch(string dcsPackage)
+    {
+        static string Norm(string s) => s.Replace('_', ' ').Trim();
+        string dcs = Norm(CheckPackage(dcsPackage, stock: false));
+        var info = Inspect();
+        if (info.UnitId is null) throw new FirmwareException("The unit's ID could not be read. Nothing was changed.");
+        var mine = Backups(info.UnitId);
+        if (Norm(info.Firmware) == dcs)
+        {
+            var previous = mine.LastOrDefault(r => Norm(r.Firmware) != dcs)
+                ?? throw new FirmwareException($"No backup of an earlier firmware for this unit in {BackupDir}. Nothing was changed.");
+            _log($"Now DCS. Switching back to {previous.Firmware}...");
+            RestoreBackup(previous.BinPath);
+            return;
+        }
+        if (!mine.Any(r => r.Firmware == info.Firmware)) BackupCurrent();
+        _log($"Now {info.Firmware}. Switching to DCS...");
+        InstallDcs(dcsPackage);
     }
 
     // ---- packages --------------------------------------------------------------------------------------------------------
