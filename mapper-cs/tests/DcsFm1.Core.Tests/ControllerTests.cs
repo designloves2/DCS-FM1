@@ -146,3 +146,24 @@ public class ControllerUpkeepTests
         finally { File.Delete(path); }
     }
 }
+
+public class AssignWhileRunningTests
+{
+    [Fact]
+    public void MappingAddedAfterRunWorksAtOnce()
+    {
+        using var listener = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        listener.Client.ReceiveTimeout = 2000;
+        var midi = new DcsFm1.Core.Simulation.LoopbackBackend([1, 2, 3, 4, 5, 6, 7, 8]);
+        using var c = new AppController(multicast: false, cmdPort: ((System.Net.IPEndPoint)listener.Client.LocalEndPoint!).Port, exportPort: 0, midi: midi);
+        c.ScanPorts();
+        c.Pump();
+        c.Runtime.Engine.AllowBeforeSync = true;
+        Assert.Empty(c.Run());
+        c.Assign("0102030405060708", "encoder", 20, "AMPCD_BRT_CTL");
+        midi.Device.Turn(20, 1);
+        c.Pump();
+        var from = new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0);
+        Assert.StartsWith("AMPCD_BRT_CTL +", System.Text.Encoding.ASCII.GetString(listener.Receive(ref from)));
+    }
+}

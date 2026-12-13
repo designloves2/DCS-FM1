@@ -19,7 +19,15 @@ public sealed class AppController : IDisposable
     private bool _learning;
     private double _lastScan = -1e9, _lastAutoRun = -1e9;
     private string? _savedJson;
-    private bool _autoRunNoted;
+    private bool _autoRunNoted, _userStopped;
+
+    /// <summary>The engine works from an index built at RUN: rebuild it after mappings change.</summary>
+    private void Reindex()
+    {
+        if (!Runtime.Engine.Running) return;
+        var errs = Runtime.Run();
+        if (errs.Count > 0) Note($"RUN stopped: {errs[0]}");
+    }
 
     public Catalog Catalog { get; }
     public Profile Profile { get; } = new();
@@ -181,7 +189,7 @@ public sealed class AppController : IDisposable
             }
             else _lastScan = now;
         }
-        if (AutoRun && !Runtime.Engine.Running && now - _lastAutoRun >= 2.0)
+        if (AutoRun && !_userStopped && !Runtime.Engine.Running && now - _lastAutoRun >= 2.0)
         {
             _lastAutoRun = now;
             var errs = Runtime.Run();
@@ -273,7 +281,12 @@ public sealed class AppController : IDisposable
 
     public Mapping Assign(string uid, string inputType, int inputId, string controlId)
     {
-        lock (Gate) return AssignLocked(uid, inputType, inputId, controlId);
+        lock (Gate)
+        {
+            var mp = AssignLocked(uid, inputType, inputId, controlId);
+            Reindex();                              // usable at once, also while running
+            return mp;
+        }
     }
 
     private Mapping AssignLocked(string uid, string inputType, int inputId, string controlId)
@@ -297,7 +310,11 @@ public sealed class AppController : IDisposable
 
     public void DeleteMapping(string uid, string mappingId)
     {
-        lock (Gate) DeviceProfile(uid)?.Mappings.RemoveAll(m => m.MappingId == mappingId);
+        lock (Gate)
+        {
+            DeviceProfile(uid)?.Mappings.RemoveAll(m => m.MappingId == mappingId);
+            Reindex();
+        }
     }
 
     // ---- profile files ----------------------------------------------------------------------------------------------------------
@@ -313,6 +330,7 @@ public sealed class AppController : IDisposable
             Profile.Aircraft = p.Aircraft;
             Profile.Devices.Clear();                    // keep the object: runtime and engine share it
             Profile.Devices.AddRange(p.Devices);
+            Reindex();
         }
     }
 
@@ -320,6 +338,7 @@ public sealed class AppController : IDisposable
 
     public List<string> Run()
     {
+        _userStopped = false;
         var errs = Runtime.Run();
         Note(errs.Count == 0 ? "RUN" : $"RUN refused: {errs.Count} problem(s)");
         return errs;
@@ -327,6 +346,7 @@ public sealed class AppController : IDisposable
 
     public void Stop()
     {
+        _userStopped = true;                        // STOP stays STOP until RUN is pressed
         Runtime.Stop();
         Note("STOP");
     }
