@@ -103,6 +103,14 @@ public partial class MainWindow : Window
         // top bar
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var app = (App)Application.Current;
+        var mode = Btn("", (_, _) => app.Macros.SetMode(!app.Macros.MacroMode));
+        mode.FontWeight = FontWeights.Bold;
+        void ShowMode() => mode.Content = app.Macros.MacroMode ? "모드: 매크로" : "모드: DCS";
+        ShowMode();
+        app.Macros.ModeChanged += () => Dispatcher.BeginInvoke(ShowMode);
+        buttons.Children.Add(mode);
+        buttons.Children.Add(Btn("매크로 설정...", (_, _) => new MacroWindow(app.Macros) { Owner = this }.ShowDialog()));
         buttons.Children.Add(Btn("Scan FM-1", (_, _) => { _ctl.ScanPorts(); RefreshAll(); }));
         buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
         buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));

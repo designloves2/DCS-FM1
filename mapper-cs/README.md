@@ -25,3 +25,9 @@ Windows 11 hides new tray icons in the overflow: tray menu -> "Show icon next to
   Measured with `DcsFm1Mapper.exe --bench out.txt [--bench-load 10]` (loopback virtual FM-1): p99 0.33 ms quiet, 2.05 ms under heavy CPU load (was 18.3 / 25.7 ms).
 - Start-up warm-up (pre-JIT) and 1 ms timer resolution.
 - Profile autosaved to `%APPDATA%\DCS-FM1\profile.json`, errors logged to `%APPDATA%\DCS-FM1\logs\error.log`, RUN starts automatically, FM-1 hot-plug rescan every 3 s.
+
+## Macro mode
+The **mode button** (main window or tray) switches by hand between DCS and Macro. In Macro mode nothing is sent to DCS;
+FM-1 inputs type keys and mouse actions, per foreground app (`*` = all other apps). Edit under "매크로 설정...";
+saved to `%APPDATA%\DCS-FM1\macros.json`. Same firmware for both modes. Programs run as administrator ignore the
+input unless the Mapper is run as administrator too.

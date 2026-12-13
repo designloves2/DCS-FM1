@@ -38,6 +38,14 @@ public sealed class TrayHost : IDisposable
     private TrayState _state = (TrayState)(-1);
 
     public event Action? OpenRequested, RunRequested, StopRequested, FirmwareRequested, QuitRequested;
+    public event Action<bool>? MacroModeRequested;
+    private readonly WinForms.ToolStripMenuItem _dcsMode, _macroMode;
+
+    public void ShowMode(bool macro)
+    {
+        _dcsMode.Checked = !macro;
+        _macroMode.Checked = macro;
+    }
 
     public TrayHost()
     {
@@ -49,6 +57,11 @@ public sealed class TrayHost : IDisposable
         _stop = new WinForms.ToolStripMenuItem("STOP", null, (_, _) => StopRequested?.Invoke());
         menu.Items.Add(_run);
         menu.Items.Add(_stop);
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+        _dcsMode = new WinForms.ToolStripMenuItem("DCS 모드", null, (_, _) => MacroModeRequested?.Invoke(false)) { Checked = true };
+        _macroMode = new WinForms.ToolStripMenuItem("매크로 모드", null, (_, _) => MacroModeRequested?.Invoke(true));
+        menu.Items.Add(_dcsMode);
+        menu.Items.Add(_macroMode);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Firmware...", null, (_, _) => FirmwareRequested?.Invoke());
         menu.Items.Add("Show icon next to the clock...", null, (_, _) =>

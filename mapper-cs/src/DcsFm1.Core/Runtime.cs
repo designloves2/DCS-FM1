@@ -15,6 +15,21 @@ public sealed class Runtime
     public double LinkTimeoutS { get; set; }
     public HashSet<string> Conflicts { get; private set; } = [];
     public Action<string, InputEvent>? LearnHook { get; set; }
+    /// <summary>Manual Macro mode: when set, FM-1 input goes here instead of DCS and the DCS screens pause.</summary>
+    public Action<string, InputEvent>? Intercept { get; private set; }
+
+    public void SetIntercept(Action<string, InputEvent>? intercept)
+    {
+        lock (Lock)
+        {
+            bool was = Intercept is not null;
+            Intercept = intercept;
+            if (was && intercept is null) { Engine.Repaint(); Engine.RefreshDisplays(); }
+        }
+    }
+
+    public void Show(string uid, DisplayUpdate upd) => ShowOn(uid, upd);
+    public void Focus(string uid, int page) => FocusOn(uid, page);
     public DeviceManager Devices { get; } = new();
     public MappingEngine Engine { get; }
 
@@ -48,6 +63,7 @@ public sealed class Runtime
         if (LearnHook is not null && link.Uid is not null) LearnHook(link.Uid, ev);
         if (link.Uid is not null && Engine.Offline.Contains(link.Uid))   // talking again: re-evaluate now, keep this input
             CheckConnections();
+        if (Intercept is { } intercept) { intercept(link.Uid ?? "", ev); return; }
         lock (Lock) Engine.OnInput(link.Uid ?? "", ev);
     }
 
@@ -80,6 +96,7 @@ public sealed class Runtime
     {
         lock (Lock)
         {
+            if (Intercept is not null) return 0;
             Engine.FlushPending();
             return Engine.RefreshDisplays();
         }

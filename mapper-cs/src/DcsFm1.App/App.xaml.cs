@@ -17,6 +17,8 @@ public partial class App : Application
     public AppController Ctl { get; private set; } = null!;
     public TrayHost Tray { get; private set; } = null!;
     public MainWindow MainWin { get; private set; } = null!;
+    public Core.Macros.MacroController Macros { get; private set; } = null!;
+    private DispatcherTimer? _foreground;
     public bool Quitting { get; private set; }
     public VirtualFm1? VDev { get; private set; }
     public VirtualPanelWindow? PanelWin { get; private set; }
@@ -81,7 +83,21 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += (_, ev) => Log(ev.ExceptionObject.ToString() ?? "unhandled");
         }
         Ctl.StartDcsBios();
+        string? macroFile = bench || demo ? null
+            : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DCS-FM1", "macros.json");
+        Macros = new Core.Macros.MacroController(Ctl, new WinInput(), macroFile);
         Tray = new TrayHost();
+        Tray.ShowMode(Macros.MacroMode);
+        Tray.MacroModeRequested += Macros.SetMode;
+        Macros.ModeChanged += () => Dispatcher.BeginInvoke(() => Tray.ShowMode(Macros.MacroMode));
+        _foreground = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        int beat = 0;
+        _foreground.Tick += (_, _) =>
+        {
+            Macros.SetForeground(WinInput.ForegroundApp());      // macro bindings follow the app in front
+            if (++beat % 5 == 0) Macros.Paint();
+        };
+        _foreground.Start();
         MainWin = new MainWindow(Ctl);
         Tray.OpenRequested += ShowMain;
         Tray.RunRequested += () => { Ctl.Run(); UpdateTray(); };
@@ -240,6 +256,8 @@ public partial class App : Application
     {
         Quitting = true;
         _ui?.Stop();
+        _foreground?.Stop();
+        Macros.Dispose();
         _biosTimer?.Stop();
         _fakeBios?.Dispose();
         Tray.Dispose();

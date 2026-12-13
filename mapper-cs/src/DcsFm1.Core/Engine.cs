@@ -76,6 +76,9 @@ public sealed class MappingEngine
 
     public void Stop() => Running = false;
 
+    /// <summary>Forget what was sent to the screens, so the next refresh draws everything again.</summary>
+    public void Repaint() => _lastShown.Clear();
+
     /// <summary>Offline devices get no input handling and no display traffic (spec 10.1).</summary>
     public void SetOffline(string deviceId, bool offline)
     {
