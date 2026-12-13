@@ -25,7 +25,7 @@ public sealed class MacroPanel : UserControl
         var help = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기  (노브 3은 FM-1 화면 목록 넘기기 전용)",
+            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기  (노브 3은 FM-1 목록 넘기기, MASTER는 시스템 볼륨 전용)",
         };
         DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
 
@@ -171,7 +171,7 @@ public sealed class MacroPanel : UserControl
             MinWidth = 220, Margin = new Thickness(0, 0, 6, 0), SelectedIndex = 0,
             ItemsSource = new Pair[]
             {
-                new("볼륨 (메인)", "VOLUME", "volup", "voldown"), new("화면 밝기", "BRIGHT", "brightness_up", "brightness_down"),
+                new("볼륨", "VOLUME", "volup", "voldown"), new("화면 밝기", "BRIGHT", "brightness_up", "brightness_down"),
                 new("스크롤", "SCROLL", "scroll_down", "scroll_up"), new("확대/축소", "ZOOM", "ctrl+scroll_up", "ctrl+scroll_down"),
                 new("곡 넘기기", "TRACK", "nexttrack", "prevtrack"), new("탭 전환", "TAB", "ctrl+tab", "ctrl+shift+tab"),
                 new("실행 취소/다시", "UNDO", "ctrl+y", "ctrl+z"),

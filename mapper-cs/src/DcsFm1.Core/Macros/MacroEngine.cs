@@ -14,7 +14,6 @@ public interface IInputSender
 /// </summary>
 public sealed class MacroEngine : IDisposable
 {
-    public const int PotStep = 6;                     // MASTER: one up/down action per this much travel
 
     private readonly IInputSender _sender;
     private readonly BlockingCollection<IReadOnlyList<Step>> _queue = new(64);
@@ -30,7 +29,6 @@ public sealed class MacroEngine : IDisposable
         public MacroBinding? Short { get; } = shortAction;
         public Timer Timer = null!;
     }
-    private int _pot = -1;
     private volatile bool _disposed;
 
     public MacroProfile Profile { get; set; }
@@ -84,15 +82,8 @@ public sealed class MacroEngine : IDisposable
                 case Msg.KindButton when ev.Value == 0:
                     ButtonUp(id);
                     break;
-                case Msg.KindPot:
-                    int v = ev.Value & 0xFF;                       // 0..127
-                    if (_pot < 0) { _pot = v; break; }             // first report only sets the reference
-                    while (Math.Abs(v - _pot) >= PotStep)
-                    {
-                        bool upward = v > _pot;
-                        _pot += upward ? PotStep : -PotStep;
-                        if (Find($"pot:{id}:{(upward ? "up" : "down")}") is { } p) Run(p, Math.Clamp(p.Repeat, 1, 10));
-                    }
+                case Msg.KindPot:                                  // MASTER is not a macro input: it is the system volume
+                    Queue([new Step(StepKind.Volume, X: ((ev.Value & 0xFF) * 100 + 63) / 127)]);
                     break;
             }
         }
@@ -167,7 +158,7 @@ public sealed class MacroEngine : IDisposable
         lock (_held)
         {
             foreach (var up in _held.Values) Queue(up);
-            _held.Clear(); _waiting.Clear(); _down.Clear(); _consumed.Clear(); _pot = -1;
+            _held.Clear(); _waiting.Clear(); _down.Clear(); _consumed.Clear();
             foreach (var t in _taps.Values) t.Timer.Dispose();
             _taps.Clear();
         }

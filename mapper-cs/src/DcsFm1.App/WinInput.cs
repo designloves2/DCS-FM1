@@ -53,6 +53,7 @@ public sealed class WinInput : IInputSender
             case StepKind.MoveTo: SetCursorPos(s.X, s.Y); break;
             case StepKind.Lock: LockWorkStation(); break;          // Win+L cannot be typed by a program
             case StepKind.Brightness: MonitorBrightness.Change(s.X); break;
+            case StepKind.Volume: SystemVolume.Set(s.X); break;
             case StepKind.Text:
                 foreach (char c in s.Text)
                     foreach (uint f in new[] { Unicode, Unicode | KeyUp })

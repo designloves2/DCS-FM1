@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace DcsFm1.Core.Macros;
 
-public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock, Open, Brightness }
+public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock, Open, Brightness, Volume }
 
 /// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle, 3 back, 4 forward).</summary>
 public readonly record struct Step(StepKind Kind, int Code = 0, int X = 0, int Y = 0, string Text = "");

@@ -10,7 +10,6 @@ public sealed class MacroController : IDisposable
     /// <summary>Knob 3 is reserved: it scrolls the list on the FM-1 screen and is never a shortcut.</summary>
     public const int ScrollKnob = 22;
     private int _offset;
-    private int _potStart = -1;           // learn: MASTER position when learning started
     private readonly AppController _ctl;
     private readonly object _screen = new();
     private readonly DisplayUpdate[] _pages = new DisplayUpdate[Pages];
@@ -52,7 +51,6 @@ public sealed class MacroController : IDisposable
     {
         _learn = got;
         _layer = -1;
-        _potStart = -1;
         Apply();
     }
 
@@ -87,21 +85,13 @@ public sealed class MacroController : IDisposable
         }
         if (_learn is { } got)
         {
-            string? pot = null;
-            if (ev.Kind == Msg.KindPot)
-            {
-                int v = ev.Value & 0xFF;
-                if (_potStart < 0) _potStart = v;
-                if (Math.Abs(v - _potStart) < MacroEngine.PotStep) return;      // ignore jitter
-                pot = $"pot:{ev.InputId}:{(v > _potStart ? "up" : "down")}";
-            }
             if (ev.Kind == Msg.KindButton && ev.Value == 1 && _layer < 0) { _layer = ev.InputId; return; }   // wait: tap or layer?
             string? input = ev.Kind switch
             {
                 Msg.KindButton when ev.Value == 0 && ev.InputId == _layer => $"button:{ev.InputId}",
                 Msg.KindButton when ev.Value == 1 => $"button:{ev.InputId}@button:{_layer}",
                 Msg.KindEncoder => $"encoder:{ev.InputId}:{(ev.Value > 0 ? "cw" : "ccw")}",
-                _ => pot,
+                _ => null,
             };
             if (input is null) return;
             if (ev.Kind == Msg.KindEncoder && _layer >= 0) input += $"@button:{_layer}";

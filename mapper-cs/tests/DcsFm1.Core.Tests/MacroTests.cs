@@ -145,6 +145,17 @@ public class MacroTriggerTests
     }
 
     [Fact]
+    public void MasterPotIsTheSystemVolume()
+    {
+        var sink = new Sink();
+        using var e = new MacroEngine(sink, new MacroProfile());
+        e.OnInput(new InputEvent(30, Msg.KindPot, 127, 0));
+        e.OnInput(new InputEvent(30, Msg.KindPot, 0, 0));
+        SpinWait.SpinUntil(() => sink.Steps.Count >= 2, 2000);
+        Assert.Equal([100, 0], sink.Steps.Select(s => s.X));
+    }
+
+    [Fact]
     public void NewActionsParse()
     {
         foreach (var a in new[] { "brightness_up", "brightness_down", "volup", "ctrl+z x3", "down shift, click, up shift", "drag 100 -5", "back", "open C:\\a, b.exe" })
