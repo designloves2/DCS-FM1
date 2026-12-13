@@ -72,6 +72,10 @@ passes `/work`-relative POSIX paths to the Linux container when the host is Wind
 `<string.h>` (felucca-bsp `chip/libc.c` provides `memset/memcpy/memcmp`; `app.c` declares them itself), and USB audio
 is on by default (`fm1.toml` now sets `usb_audio_in/out = false`).
 
-The `.fwsc` contains JieLi SDK blobs: it is **not** committed to this repository (fm1-base LICENSING.md), and it has
-**not** been flashed or run on an FM-1. Flashing stays forbidden until each device has a verified backup and
-restore (spec 3.2).
+The `.fwsc` contains JieLi SDK blobs: it is **not** committed to this repository (fm1-base LICENSING.md).
+
+**Real hardware (2026-12-13):** installed with M-Flasher on an FM-1 with m-bootloader after two identical full
+backups. USB MIDI handshake works, all 49 inputs report (14 buttons, 7 encoders, MASTER 0..127, 27 keys). The unit
+ID was zero in the first build (fm1-base reads the flash UID only with Wi-Fi/BLE; patched in
+`fm1-base-windows.patch`) and is non-zero now. Screen appearance, encoder positions/direction with the Mapper, and
+DCS-BIOS end to end are not yet verified.

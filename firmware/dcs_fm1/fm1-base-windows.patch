@@ -1,3 +1,59 @@
+diff --git a/device/main_fm1.c b/device/main_fm1.c
+index b0e181c..3c33949 100644
+--- a/device/main_fm1.c
++++ b/device/main_fm1.c
+@@ -1241,10 +1241,8 @@ static void fm1_main(void)
+         fm1_clock_read(clock_boot);
+         clock_fix = (int8_t)fm1_clock_stock();      /* the stock 360 MHz, whichever bootloader started us (fm1_clock.h) */
+         flash_ok = FM1B_FLASH_JEDEC_OK(FL_FAR(fl_jedec_ram)());   /* a known 1 MiB part, else RAM only */
+-#if FM1B_WIFI || FM1B_BLE
+-        if (flash_ok)
++        if (flash_ok)                               /* every build: plat_chip_uid is in the HELLO */
+             FL_FAR(fl_uid_ram)(flash_uid);
+-#endif
+         irq_restore(f);
+         if (flash_ok) {
+ #if FM1B_BACKUP
+diff --git a/device/plat_fm1.c b/device/plat_fm1.c
+index b239022..ab9c959 100644
+--- a/device/plat_fm1.c
++++ b/device/plat_fm1.c
+@@ -450,11 +450,7 @@ uint32_t plat_analog_mask(void)
+     return m;
+ }
+ 
+-#if FM1B_WIFI || FM1B_BLE
+ const uint8_t *plat_chip_uid(void) { return flash_ok ? flash_uid : 0; }
+-#else
+-const uint8_t *plat_chip_uid(void) { return 0; }
+-#endif
+ int plat_store_load(uint32_t obj, void *dst, uint32_t max) { return flash_ok ? st_load(obj, dst, max) : -1; }
+ int plat_store_head(uint32_t obj, void *dst, uint32_t n) { return flash_ok ? st_load_head(obj, dst, n) : -1; }
+ int plat_store_size(uint32_t obj) { return flash_ok ? st_size(obj) : -1; }
+diff --git a/device/unity.c b/device/unity.c
+index e4492f0..4102616 100644
+--- a/device/unity.c
++++ b/device/unity.c
+@@ -57,9 +57,7 @@
+ #include "fm1_adc.h"
+ #include "fm1_jack.h"               /* the headphone jack's switch (PB5): plat_headphones */
+ #include "fm1_lcd_hw.h"
+-#if FM1B_WIFI || FM1B_BLE
+ #define FL_UID 1                          /* the flash's unique ID: the WiFi MAC, the Bluetooth name (plat_chip_uid) */
+-#endif
+ #include "fm1_flash.h"
+ #include "fm1_xip.h"
+ #include "fm1_perf.h"
+@@ -176,9 +174,7 @@ static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIME
+ #endif
+ 
+ static uint8_t flash_ok;          /* JEDEC id matched at boot */
+-#if FM1B_WIFI || FM1B_BLE
+ static uint8_t flash_uid[16];     /* the flash's factory unique ID (plat_chip_uid), read at boot */
+-#endif
+ static void audio_silence(void);
+ static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off windows: audio keeps up */
+ {
 diff --git a/tools/build.py b/tools/build.py
 index a74366d..b1fb2ac 100755
 --- a/tools/build.py
