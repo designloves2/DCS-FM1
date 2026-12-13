@@ -22,7 +22,8 @@ public partial class MainWindow : Window
     private bool _hintShown;
 
     private readonly TextBlock _bios = new(), _devs = new(), _input = new() { Text = "Input: press Learn, then operate the FM-1" };
-    private readonly ListBox _devList = new(), _ctlList = new();
+    private readonly ComboBox _devList = new() { Width = 340 };
+    private readonly ListBox _ctlList = new();
     private readonly TextBox _alias = new(), _search = new(), _log = new() { IsReadOnly = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ListView _table = new();
     private readonly TextBlock _ctlInfo = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -121,30 +122,25 @@ public partial class MainWindow : Window
         var status = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         _bios.Margin = new Thickness(0, 0, 18, 0);
         status.Children.Add(_bios); status.Children.Add(_devs);
-        top.Children.Add(buttons); top.Children.Add(status);
+        // one FM-1 (now and then two): a small picker with its name is all the room the devices need
+        var devices = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        devices.Children.Add(new TextBlock { Text = "FM-1", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        _alias.Width = 180; _alias.Margin = new Thickness(8, 0, 0, 0); _alias.ToolTip = "이름 (alias)";
+        _alias.LostFocus += (_, _) => AliasChanged();
+        _devList.SelectionChanged += (_, _) => DeviceChanged();
+        devices.Children.Add(_devList); devices.Children.Add(_alias);
+        DockPanel.SetDock(devices, Dock.Bottom);
+        top.Children.Add(devices); top.Children.Add(buttons); top.Children.Add(status);
         Grid.SetRow(top, 0); root.Children.Add(top);
 
         // three columns
         var body = new Grid();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 400 });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(380) });
         Grid.SetRow(body, 1); root.Children.Add(body);
-
-        var left = new DockPanel();
-        left.Children.Add(new TextBlock { Text = "Devices", Margin = new Thickness(0, 0, 0, 4) });
-        DockPanel.SetDock(left.Children[0], Dock.Top);
-        _alias.Margin = new Thickness(0, 4, 0, 0);
-        _alias.ToolTip = "alias";
-        _alias.LostFocus += (_, _) => AliasChanged();
-        DockPanel.SetDock(_alias, Dock.Bottom);
-        left.Children.Add(_alias); left.Children.Add(_devList);
-        _devList.SelectionChanged += (_, _) => DeviceChanged();
-        Grid.SetColumn(left, 0); body.Children.Add(left);
-        var s1 = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch };
-        Grid.SetColumn(s1, 1); body.Children.Add(s1);
 
         var mid = new DockPanel { Margin = new Thickness(4, 0, 4, 0) };
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -187,7 +183,7 @@ public partial class MainWindow : Window
         _log.FontFamily = new FontFamily("Consolas");
         Grid.SetRow(_log, 2); root.Children.Add(_log);
 
-        // the DCS / Macro switch swaps everything right of the device list (and the DCS-only buttons)
+        // the DCS / Macro switch swaps the whole body (and the DCS-only buttons)
         var dcsParts = new UIElement[] { mid, s2, right };
         var dcsButtons = buttons.Children.OfType<Button>().Where(b => b.Content is "Load profile" or "Save profile" or "RUN" or "STOP").ToList();
         _macros = new MacroPanel(app.Macros);
@@ -297,7 +293,7 @@ public partial class MainWindow : Window
         _devList.Items.Clear();
         foreach (var r in _ctl.Devices())
         {
-            var it = new ListBoxItem { Content = DevText(r), Tag = r.Uid, Foreground = r.State == "online" ? Brushes.White : Brushes.Gray };
+            var it = new ComboBoxItem { Content = DevText(r), Tag = r.Uid, Foreground = r.State == "online" ? Brushes.White : Brushes.Gray };
             _devList.Items.Add(it);
             if (r.Uid == keep) it.IsSelected = true;
         }
