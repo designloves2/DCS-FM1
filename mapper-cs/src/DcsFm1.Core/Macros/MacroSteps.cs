@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace DcsFm1.Core.Macros;
 
-public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock, Open }
+public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock, Open, Brightness }
 
 /// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle, 3 back, 4 forward).</summary>
 public readonly record struct Step(StepKind Kind, int Code = 0, int X = 0, int Y = 0, string Text = "");
@@ -37,7 +37,7 @@ public static class MacroSyntax
             ["/"] = 0xBF, ["`"] = 0xC0, ["["] = 0xDB, ["\\"] = 0xDC, ["]"] = 0xDD, ["'"] = 0xDE,
             ["hangul"] = 0x15, ["hanja"] = 0x19, ["apps"] = 0x5D, ["pause"] = 0x13, ["numlock"] = 0x90, ["scrolllock"] = 0x91, ["rwin"] = 0x5C,
             ["nummul"] = 0x6A, ["numadd"] = 0x6B, ["numsub"] = 0x6D, ["numdec"] = 0x6E, ["numdiv"] = 0x6F,
-            ["volup"] = 0xAF, ["voldown"] = 0xAE, ["mute"] = 0xAD, ["playpause"] = 0xB3, ["nexttrack"] = 0xB0, ["prevtrack"] = 0xB1,
+            ["mediastop"] = 0xB2, ["browserback"] = 0xA6, ["browserforward"] = 0xA7, ["refresh"] = 0xA8, ["volup"] = 0xAF, ["voldown"] = 0xAE, ["mute"] = 0xAD, ["playpause"] = 0xB3, ["nexttrack"] = 0xB0, ["prevtrack"] = 0xB1,
         };
         for (char c = 'a'; c <= 'z'; c++) k[c.ToString()] = 0x41 + (c - 'a');
         for (char c = '0'; c <= '9'; c++) { k[c.ToString()] = 0x30 + (c - '0'); k["num" + c] = 0x60 + (c - '0'); }
@@ -92,6 +92,7 @@ public static class MacroSyntax
             int times = 1;
             if (words.Length == 2 && words[1].Length > 1 && words[1][0] is 'x' or 'X' && int.TryParse(words[1][1..], out int n) && n is > 0 and <= 100)
             { times = n; words = [words[0]]; part = words[0]; }
+            if (head is "brightness_up" or "brightness_down" && words.Length == 1) { press.Add(new Step(StepKind.Brightness, X: head == "brightness_up" ? 10 : -10)); continue; }
             if (head == "lock" && words.Length == 1) { press.Add(new Step(StepKind.Lock)); continue; }
             if (head == "wait")
             {

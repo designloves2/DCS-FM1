@@ -136,7 +136,7 @@ public class MacroTriggerTests
     [Fact]
     public void NewActionsParse()
     {
-        foreach (var a in new[] { "ctrl+z x3", "down shift, click, up shift", "drag 100 -5", "back", "open C:\\a, b.exe" })
+        foreach (var a in new[] { "brightness_up", "brightness_down", "volup", "ctrl+z x3", "down shift, click, up shift", "drag 100 -5", "back", "open C:\\a, b.exe" })
             Assert.True(MacroSyntax.TryParse(a, out _, out var err), a + " " + err);
         Assert.True(MacroSyntax.TryParse("a x3", out var m, out _));
         Assert.Equal(6, m.Press.Count);

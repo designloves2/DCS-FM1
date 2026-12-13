@@ -163,6 +163,23 @@ public sealed class MacroPanel : UserControl
         }));
         box.Children.Add(pick);
 
+        var knob = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        knob.Children.Add(new TextBlock { Text = "노브 한 번에", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
+        var pair = new ComboBox
+        {
+            MinWidth = 220, Margin = new Thickness(0, 0, 6, 0), SelectedIndex = 0,
+            ItemsSource = new Pair[]
+            {
+                new("볼륨 (메인)", "VOLUME", "volup", "voldown"), new("화면 밝기", "BRIGHT", "brightness_up", "brightness_down"),
+                new("스크롤", "SCROLL", "scroll_down", "scroll_up"), new("확대/축소", "ZOOM", "ctrl+scroll_up", "ctrl+scroll_down"),
+                new("곡 넘기기", "TRACK", "nexttrack", "prevtrack"), new("탭 전환", "TAB", "ctrl+tab", "ctrl+shift+tab"),
+                new("실행 취소/다시", "UNDO", "ctrl+y", "ctrl+z"),
+            },
+        };
+        knob.Children.Add(pair);
+        knob.Children.Add(Btn("이 노브에 넣기", () => SetKnob((Pair)pair.SelectedItem)));
+        box.Children.Add(knob);
+
         var special = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         special.Children.Add(new TextBlock { Text = "특수 조합", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
         var preset = new ComboBox
@@ -175,6 +192,8 @@ public sealed class MacroPanel : UserControl
                 new("Win + Shift + S (화면 캡처)", "win+shift+s"), new("Win + V (클립보드 기록)", "win+v"), new("Win + Tab (작업 보기)", "win+tab"),
                 new("Alt + Tab (앱 전환)", "alt+tab"), new("Alt + F4 (창 닫기)", "alt+f4"), new("Ctrl + Shift + Esc (작업 관리자)", "ctrl+shift+esc"),
                 new("화면 잠금 (Win + L 대신)", "lock"),
+                new("볼륨 올림", "volup"), new("볼륨 내림", "voldown"), new("음소거", "mute"), new("재생/일시정지", "playpause"), new("정지", "mediastop"),
+                new("화면 밝게", "brightness_up"), new("화면 어둡게", "brightness_down"), new("브라우저 뒤로", "browserback"), new("새로고침", "refresh"),
                 new("창 왼쪽 절반", "win+left"), new("창 오른쪽 절반", "win+right"), new("창 최대화", "win+up"), new("창 최소화/복원", "win+down"),
                 new("창을 다른 모니터로", "win+shift+right"), new("다음 가상 데스크톱", "ctrl+win+right"), new("이전 가상 데스크톱", "ctrl+win+left"),
                 new("실행 취소 3번", "ctrl+z x3"), new("드래그 오른쪽 200", "drag 200 0"),
@@ -207,6 +226,29 @@ public sealed class MacroPanel : UserControl
         open.Children.Add(Btn("웹 주소 열기 추가", () => { if (address.Text.Trim().Length > 0) AddStep("open " + address.Text.Trim()); }));
         box.Children.Add(open);
         return box;
+    }
+
+    private sealed record Pair(string Name, string Label, string Right, string Left) { public override string ToString() => Name; }
+
+    /// <summary>Set both turn directions of the selected knob (encoder, or the MASTER pot) at once.</summary>
+    private void SetKnob(Pair pair)
+    {
+        if (Selected() is not { } b) return;
+        var (input, layer) = MacroInput.Split(b.Input);
+        var p = input.Split(':');
+        if (p.Length < 3 || p[0] is not ("encoder" or "pot")) { _status.Text = "노브 줄을 고르세요 (「FM-1을 눌러서 추가」 후 노브를 돌리면 생깁니다)."; return; }
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        var (right, left) = p[0] == "pot" ? ("up", "down") : ("cw", "ccw");
+        foreach (var (direction, action) in new[] { (right, pair.Right), (left, pair.Left) })
+        {
+            string name = $"{p[0]}:{p[1]}:{direction}" + (layer.Length > 0 ? "@" + layer : "");
+            var row = _rows.FirstOrDefault(r => r.Input == name);
+            if (row is null) _rows.Add(row = new MacroBinding { Input = name });
+            row.Action = action;
+            if (row.Label.Length == 0) row.Label = pair.Label;
+        }
+        _grid.Items.Refresh();
+        if (Commit()) _status.Text = $"{pair.Name}: 오른쪽·왼쪽 모두 넣었습니다.";
     }
 
     private MacroBinding? Selected()
