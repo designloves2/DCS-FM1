@@ -106,11 +106,7 @@ public partial class MainWindow : Window
         var app = (App)Application.Current;
         var mode = Btn("", (_, _) => app.Macros.SetMode(!app.Macros.MacroMode));
         mode.FontWeight = FontWeights.Bold;
-        void ShowMode() => mode.Content = app.Macros.MacroMode ? "모드: 매크로" : "모드: DCS";
-        ShowMode();
-        app.Macros.ModeChanged += () => Dispatcher.BeginInvoke(ShowMode);
         buttons.Children.Add(mode);
-        buttons.Children.Add(Btn("매크로 설정...", (_, _) => new MacroWindow(app.Macros) { Owner = this }.ShowDialog()));
         buttons.Children.Add(Btn("Scan FM-1", (_, _) => { _ctl.ScanPorts(); RefreshAll(); }));
         buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
         buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));
@@ -187,10 +183,36 @@ public partial class MainWindow : Window
         _log.Margin = new Thickness(0, 8, 0, 0);
         _log.FontFamily = new FontFamily("Consolas");
         Grid.SetRow(_log, 2); root.Children.Add(_log);
+
+        // the DCS / Macro switch swaps everything right of the device list (and the DCS-only buttons)
+        var dcsParts = new UIElement[] { mid, s2, right };
+        var dcsButtons = buttons.Children.OfType<Button>().Where(b => b.Content is "Load profile" or "Save profile" or "RUN" or "STOP").ToList();
+        _macros = new MacroPanel(app.Macros);
+        Grid.SetColumn(_macros, 2); Grid.SetColumnSpan(_macros, 3); body.Children.Add(_macros);
+        void ShowMode()
+        {
+            bool macro = app.Macros.MacroMode;
+            mode.Content = macro ? "모드: 매크로" : "모드: DCS";
+            if (!macro && _macros.Visibility == Visibility.Visible) _macros.Leave();
+            if (macro && _macros.Visibility != Visibility.Visible) _macros.Refresh();
+            _macros.Visibility = macro ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var el in dcsParts.Concat(dcsButtons)) el.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
+            _bios.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
+        }
+        _macros.Visibility = Visibility.Collapsed;
+        ShowMode();
+        app.Macros.ModeChanged += () => Dispatcher.BeginInvoke(ShowMode);
         return root;
     }
 
     private FrameworkElement _editorHost = null!;
+    private MacroPanel _macros = null!;
+
+    /// <summary>Keep macro edits when the app quits.</summary>
+    public void SaveMacros()
+    {
+        if (_macros.Visibility == Visibility.Visible) _macros.Leave();
+    }
 
     private UIElement BuildEditorHost() => _editorHost;
 
@@ -253,7 +275,8 @@ public partial class MainWindow : Window
         _devs.Inlines.Add("FM-1 online: ");
         _devs.Inlines.Add(new System.Windows.Documents.Run(online.ToString()) { FontWeight = FontWeights.Bold });
         _devs.Inlines.Add("   ");
-        if (_ctl.Runtime.Engine.Running)
+        if (((App)Application.Current).Macros.MacroMode) _devs.Inlines.Add("매크로");
+        else if (_ctl.Runtime.Engine.Running)
             _devs.Inlines.Add(new System.Windows.Documents.Run("RUNNING") { FontWeight = FontWeights.Bold, Foreground = (Brush)new BrushConverter().ConvertFromString("#3a8a2a")! });
         else _devs.Inlines.Add("stopped");
         if (_ctl.PendingLearn is { } p && p.Uid == _uid && _input.Text.StartsWith("Learning")) _input.Text = $"Input: {p.Type} {p.Id}  (choose a control, then Assign)";

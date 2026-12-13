@@ -132,6 +132,11 @@ public partial class App : Application
         else if (demo) SeedDemo();
         else Ctl.ScanPorts();
         bool toTray = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        if (demo && e.Args.Contains("--macro", StringComparer.OrdinalIgnoreCase))
+        {
+            Macros.Profile.Apps[0].Bindings.Add(new Core.Macros.MacroBinding { Input = "button:1", Label = "SAVE", Action = "ctrl+s" });
+            Macros.SetMode(true);
+        }
         int shot = Array.FindIndex(e.Args, a => a.Equals("--screenshot", StringComparison.OrdinalIgnoreCase));
         if (!toTray || shot >= 0) MainWin.Show();
         UpdateTray();
@@ -257,6 +262,7 @@ public partial class App : Application
         Quitting = true;
         _ui?.Stop();
         _foreground?.Stop();
+        MainWin.SaveMacros();
         Macros.Dispose();
         _biosTimer?.Stop();
         _fakeBios?.Dispose();

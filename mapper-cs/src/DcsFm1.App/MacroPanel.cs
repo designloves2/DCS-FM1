@@ -7,8 +7,8 @@ using DcsFm1.Core.Macros;
 
 namespace DcsFm1.App;
 
-/// <summary>Editor for Macro mode: per-app bindings, FM-1 input picked by operating it ("Add by pressing FM-1").</summary>
-public sealed class MacroWindow : Window
+/// <summary>Main-window panel shown in Macro mode (replaces the DCS panels): per-app bindings, FM-1 input picked by operating it ("Add by pressing FM-1").</summary>
+public sealed class MacroPanel : UserControl
 {
     private readonly MacroController _mac;
     private readonly ComboBox _apps = new() { MinWidth = 200 };
@@ -18,18 +18,10 @@ public sealed class MacroWindow : Window
     private ObservableCollection<MacroBinding> _rows = [];
     private AppMacros? _app;
 
-    public MacroWindow(MacroController mac)
+    public MacroPanel(MacroController mac)
     {
         _mac = mac;
-        Title = "Macros";
-        Width = 760; Height = 560; MinWidth = 600; MinHeight = 400;
-        Background = (System.Windows.Media.Brush)FindResource("Win");
-        Foreground = (System.Windows.Media.Brush)FindResource("Fg");
-        FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
-        FontSize = 12;
-        DarkTitleBar.Apply(this);
-
-        var root = new DockPanel { Margin = new Thickness(12) };
+        var root = new DockPanel { Margin = new Thickness(6, 0, 0, 0) };
         var help = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
@@ -59,13 +51,35 @@ public sealed class MacroWindow : Window
         _grid.Columns.Add(Column("FM-1 화면 이름", nameof(MacroBinding.Label), 160));
         _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0));
         _grid.Background = (System.Windows.Media.Brush)FindResource("Base");
+        _grid.RowBackground = _grid.Background;
+        _grid.Foreground = (System.Windows.Media.Brush)FindResource("Fg");
+        var header = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
+        header.Setters.Add(new Setter(BackgroundProperty, FindResource("Win")));
+        header.Setters.Add(new Setter(ForegroundProperty, FindResource("Fg")));
+        header.Setters.Add(new Setter(PaddingProperty, new Thickness(8, 4, 8, 4)));
+        _grid.ColumnHeaderStyle = header;
         root.Children.Add(_grid);
         Content = root;
 
         _apps.SelectionChanged += (_, _) => ShowApp();
         _running.DropDownOpened += (_, _) => FillRunning();
         FillApps(_mac.Profile.Apps.FirstOrDefault()?.Process);
-        Closing += (_, _) => { _mac.Learn(null); Commit(); };
+        _grid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(() => Commit());
+    }
+
+    /// <summary>Show what the profile holds now.</summary>
+    public void Refresh()
+    {
+        string? current = _app?.Process;
+        _app = null;                                  // do not write the old rows back over the profile
+        FillApps(current);
+    }
+
+    /// <summary>Leaving Macro mode or quitting: stop learning and keep what was typed.</summary>
+    public void Leave()
+    {
+        _mac.Learn(null);
+        Commit();
     }
 
     private static Button Btn(string text, Action click)
