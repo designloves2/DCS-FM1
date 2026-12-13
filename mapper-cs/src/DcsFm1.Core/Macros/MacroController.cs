@@ -8,6 +8,7 @@ public sealed class MacroController : IDisposable
 {
     private const int Pages = 8;
     private long _volumeUntil, _volumeSent;
+    private long _listUntil;              // after scrolling: keep the list up, page 0 goes without a widget
     private int _volume;
     private Timer? _volumeLater;
     /// <summary>Knob 3 is reserved: it scrolls the list on the FM-1 screen and is never a shortcut.</summary>
@@ -128,7 +129,8 @@ public sealed class MacroController : IDisposable
             }
             foreach (var uid in _ctl.Runtime.ConnectedUids())
                 foreach (var p in _pages)
-                    if (p is not null) _ctl.Runtime.Show(uid, p);
+                    if (p is not null)
+                        _ctl.Runtime.Show(uid, p.Page == 0 && Environment.TickCount64 < _listUntil ? p with { Widget = 0 } : p);
         }
     }
 
@@ -171,6 +173,7 @@ public sealed class MacroController : IDisposable
         {
             _offset = Math.Clamp(_offset + step, 0, Math.Max(0, Listed().Count - Pages));
             _lastFired = 0; _focused = -1;
+            _listUntil = Environment.TickCount64 + 3500;   // longer than the big view lasts on the FM-1
             Paint(rebuild: true);
             // a page without a widget cannot be shown big: focusing it brings the list back
             var plain = _pages[0] with { Widget = 0 };
@@ -195,6 +198,7 @@ public sealed class MacroController : IDisposable
             var next = Screen((byte)page, b);
             long now = Environment.TickCount64;
             _lastFired = now;
+            _listUntil = 0;
             // same thing shown big a moment ago: nothing to redraw
             if (page == _focused && next.Equals(_pages[page]) && now - _lastFocus < 1000) return;
             _focused = page; _lastFocus = now;

@@ -25,7 +25,7 @@ public static class MacroInput
     private static string Name(string kind, int id) => kind switch
     {
         "button" => id >= 32 ? $"건반 {id - 31}" : $"버튼 {id}",
-        "encoder" => $"노브 {id - 19}",
+        "encoder" => id switch { 20 => "SELECT 노브", 21 => "ALGORITHM 노브", 22 => "PRESETS 노브", _ => $"KNOB{id - 22}" },
         "pot" => "MASTER 노브",
         _ => $"{kind} {id}",
     };

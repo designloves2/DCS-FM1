@@ -162,7 +162,7 @@ public class MacroTriggerTests
             Assert.True(MacroSyntax.TryParse(a, out _, out var err), a + " " + err);
         Assert.True(MacroSyntax.TryParse("a x3", out var m, out _));
         Assert.Equal(6, m.Press.Count);
-        Assert.Equal("버튼 3 누른 채 + 노브 1 · 오른쪽", MacroInput.Describe("encoder:20:cw@button:3"));
+        Assert.Equal("버튼 3 누른 채 + SELECT 노브 · 오른쪽", MacroInput.Describe("encoder:20:cw@button:3"));
     }
 }
 
