@@ -51,7 +51,9 @@ public sealed class MacroPanel : UserControl
         ((Binding)input.Binding).Converter = new InputNames();
         ((Binding)input.Binding).Mode = BindingMode.OneWay;
         _grid.Columns.Add(input);
-        _grid.Columns.Add(Column("FM-1 화면 이름", nameof(MacroBinding.Label), 160));
+        var label = Column("FM-1 화면 이름 (영문)", nameof(MacroBinding.Label), 180);
+        _grid.Columns.Add(label);
+        _grid.PreparingCellForEdit += (_, e) => { if (e.Column == label && e.EditingElement is TextBox box) ScreenText.AsciiOnly(box); };
         _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0, readOnly: true));
         _grid.Columns.Add(Column("속도(배)", nameof(MacroBinding.Repeat), 80, readOnly: true));
         _grid.Background = (System.Windows.Media.Brush)FindResource("Base");

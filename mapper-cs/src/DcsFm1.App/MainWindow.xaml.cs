@@ -237,8 +237,10 @@ public partial class MainWindow : Window
         Row(g, r++, "", _invert);
         _show.Checked += (_, _) => EditChanged(); _show.Unchecked += (_, _) => EditChanged();
         Row(g, r++, "", _show);
+        ScreenText.AsciiOnly(_label);
         _label.TextChanged += (_, _) => EditChanged();
         Row(g, r++, "label", _label);
+        ScreenText.AsciiOnly(_unit);
         _unit.TextChanged += (_, _) => EditChanged();
         Row(g, r++, "unit", _unit);
         _mode.ItemsSource = Modes;

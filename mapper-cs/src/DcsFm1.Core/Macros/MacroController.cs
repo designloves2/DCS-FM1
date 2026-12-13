@@ -186,7 +186,7 @@ public sealed class MacroController : IDisposable
     }
 
     private static DisplayUpdate Screen(byte page, MacroBinding b) =>
-        new(page, (b.Label.Length > 0 ? b.Label : MacroInput.Describe(b.Input)).ToUpperInvariant(), b.Action.ToUpperInvariant(), "", Flags: Msg.FlagMacro,
+        new(page, (b.Label.Length > 0 ? b.Label : MacroInput.Describe(b.Input)).ToUpperInvariant(), b.Action.All(char.IsAscii) ? b.Action.ToUpperInvariant() : "TEXT", "", Flags: Msg.FlagMacro,
             Widget: (byte)(b.Input.StartsWith("button") ? 2 : 1), Pos: 128);
 
     private void OnFired(MacroBinding b)
