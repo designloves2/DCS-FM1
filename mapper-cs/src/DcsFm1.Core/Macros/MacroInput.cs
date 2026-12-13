@@ -38,7 +38,7 @@ public static class MacroInput
         if (p.Length < 2 || !int.TryParse(p[1], out int id)) return input;
         string how = p.Length > 2 ? p[2] switch
         {
-            "long" => " LONG", "double" => " x2", "cw" => " >", "ccw" => " <", "up" => " UP", "down" => " DOWN", _ => " " + p[2],
+            "long" => " LONG", "double" => " x2", "cw" => " Right Turn", "ccw" => " Left Turn", "up" => " UP", "down" => " DOWN", _ => " " + p[2],
         } : "";
         var l = layer.Split(':');
         string held = l.Length == 2 && int.TryParse(l[1], out int h) ? $"{Name(l[0], h)}+" : "";
