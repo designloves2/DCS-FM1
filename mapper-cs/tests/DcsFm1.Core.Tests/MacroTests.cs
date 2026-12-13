@@ -78,3 +78,20 @@ public class MacroTests
         Assert.StartsWith("AMPCD_BRT_CTL +", System.Text.Encoding.ASCII.GetString(listener.Receive(ref from)));
     }
 }
+
+public class MacroRecorderTests
+{
+    [Fact]
+    public void RecordsChordsClicksWaitsAndRoundTrips()
+    {
+        var r = new MacroRecorder { RecordPositions = true };
+        r.Key(0xA2, true, 0); r.Key(0x53, true, 10); r.Key(0x53, true, 40); r.Key(0x53, false, 60); r.Key(0xA2, false, 70);
+        r.Key(0x5B, true, 1000); r.Key(0x5B, false, 1010);                    // Win alone
+        r.Key(0xA0, true, 1100); r.Click(0, 5, 6, 1150); r.Key(0xA0, false, 1200);
+        r.Wheel(false, 1250);
+        r.Key(0xE2, true, 1300);                                              // a key without a name
+        Assert.Equal("ctrl+s, wait 1000, win, moveto 5 6, shift+click, scroll_down, vk226", r.Text);
+        Assert.True(MacroSyntax.TryParse(r.Text, out var m, out var error), error);
+        Assert.Contains(m.Press, s => s.Kind == StepKind.MoveTo && s.X == 5 && s.Y == 6);
+    }
+}

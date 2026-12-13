@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace DcsFm1.Core.Macros;
 
-public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text }
+public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo }
 
 /// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle).</summary>
 public readonly record struct Step(StepKind Kind, int Code = 0, int X = 0, int Y = 0, string Text = "");
@@ -32,6 +32,8 @@ public static class MacroSyntax
             ["left"] = 0x25, ["up"] = 0x26, ["right"] = 0x27, ["down"] = 0x28, ["printscreen"] = 0x2C, ["capslock"] = 0x14,
             [";"] = 0xBA, ["="] = 0xBB, ["plus"] = 0xBB, ["comma"] = 0xBC, ["-"] = 0xBD, ["minus"] = 0xBD, ["."] = 0xBE,
             ["/"] = 0xBF, ["`"] = 0xC0, ["["] = 0xDB, ["\\"] = 0xDC, ["]"] = 0xDD, ["'"] = 0xDE,
+            ["hangul"] = 0x15, ["hanja"] = 0x19, ["apps"] = 0x5D, ["pause"] = 0x13, ["numlock"] = 0x90, ["scrolllock"] = 0x91, ["rwin"] = 0x5C,
+            ["nummul"] = 0x6A, ["numadd"] = 0x6B, ["numsub"] = 0x6D, ["numdec"] = 0x6E, ["numdiv"] = 0x6F,
             ["volup"] = 0xAF, ["voldown"] = 0xAE, ["mute"] = 0xAD, ["playpause"] = 0xB3, ["nexttrack"] = 0xB0, ["prevtrack"] = 0xB1,
         };
         for (char c = 'a'; c <= 'z'; c++) k[c.ToString()] = 0x41 + (c - 'a');
@@ -39,6 +41,17 @@ public static class MacroSyntax
         for (int i = 1; i <= 24; i++) k["f" + i] = 0x6F + i;
         return k;
     }
+
+    /// <summary>The word for a virtual key (vkNNN for keys without one): what the recorder writes.</summary>
+    public static string NameOf(int vk)
+    {
+        foreach (var (name, code) in Keys)
+            if (code == vk && name is not ("del" or "plus" or "minus")) return name;
+        return "vk" + vk.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool TryKey(string t, out int vk) =>
+        Keys.TryGetValue(t, out vk) || (t.StartsWith("vk") && int.TryParse(t[2..], out vk) && vk is > 0 and < 256);
 
     public static bool TryParse(string? text, out Macro macro, out string error)
     {
@@ -70,6 +83,12 @@ public static class MacroSyntax
                 { error = "move needs two numbers, for example: move 10 -5"; return false; }
                 press.Add(new Step(StepKind.Move, X: dx, Y: dy));
             }
+            else if (head == "moveto")
+            {
+                if (words.Length != 3 || !int.TryParse(words[1], out int x) || !int.TryParse(words[2], out int y))
+                { error = "moveto needs a screen position, for example: moveto 960 540"; return false; }
+                press.Add(new Step(StepKind.MoveTo, X: x, Y: y));
+            }
             else if (head == "hold")
             {
                 if (words.Length != 2 || press.Count > 0 || rest.Length > 0) { error = "hold must be the only step, for example: hold shift"; return false; }
@@ -100,7 +119,7 @@ public static class MacroSyntax
         {
             string t = raw.Trim().ToLowerInvariant();
             int button = t switch { "click" or "lclick" => 0, "rclick" => 1, "mclick" => 2, _ => -1 };
-            if (Keys.TryGetValue(t, out int vk)) { down.Add(new Step(StepKind.KeyDown, vk)); ups.Add(new Step(StepKind.KeyUp, vk)); }
+            if (TryKey(t, out int vk)) { down.Add(new Step(StepKind.KeyDown, vk)); ups.Add(new Step(StepKind.KeyUp, vk)); }
             else if (button >= 0) { down.Add(new Step(StepKind.MouseDown, button)); ups.Add(new Step(StepKind.MouseUp, button)); }
             else if (holdOnly) { error = $"cannot hold: {raw}"; return false; }
             else if (t == "dblclick")

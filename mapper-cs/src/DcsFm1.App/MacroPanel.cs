@@ -25,8 +25,7 @@ public sealed class MacroPanel : UserControl
         var help = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = "동작 쓰는 법 (쉼표로 이어 쓰기):  ctrl+shift+s  ·  ctrl+c, wait 100, ctrl+v  ·  ctrl+click  ·  rclick  ·  dblclick  ·  " +
-                   "scroll_up  ·  alt+scroll_down  ·  move 10 -5  ·  hold shift (누르는 동안 유지)  ·  text 안녕하세요",
+            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기",
         };
         DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
 
@@ -44,12 +43,13 @@ public sealed class MacroPanel : UserControl
         row.Children.Add(Btn("선택 줄 삭제", DeleteRow));
         row.Children.Add(Btn("저장", () => { if (Commit()) _status.Text = "저장했습니다."; }));
         bottom.Children.Add(row);
+        bottom.Children.Add(BuildBuilder());
         bottom.Children.Add(_status);
         DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
 
         _grid.Columns.Add(Column("입력", nameof(MacroBinding.Input), 140, readOnly: true));
         _grid.Columns.Add(Column("FM-1 화면 이름", nameof(MacroBinding.Label), 160));
-        _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0));
+        _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0, readOnly: true));
         _grid.Background = (System.Windows.Media.Brush)FindResource("Base");
         _grid.RowBackground = _grid.Background;
         _grid.Foreground = (System.Windows.Media.Brush)FindResource("Fg");
@@ -64,6 +64,7 @@ public sealed class MacroPanel : UserControl
         _apps.SelectionChanged += (_, _) => ShowApp();
         _running.DropDownOpened += (_, _) => FillRunning();
         FillApps(_mac.Profile.Apps.FirstOrDefault()?.Process);
+        _grid.SelectionChanged += (_, _) => StopHook();
         _grid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(() => Commit());
     }
 
@@ -78,8 +79,162 @@ public sealed class MacroPanel : UserControl
     /// <summary>Leaving Macro mode or quitting: stop learning and keep what was typed.</summary>
     public void Leave()
     {
+        StopHook();
         _mac.Learn(null);
         Commit();
+    }
+
+    // ---- making an action without typing it ---------------------------------------------------------------------------
+
+    private readonly Button _scan = new() { Content = "⌨ 키 눌러 입력", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
+    private readonly Button _record = new() { Content = "● 녹화 시작", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
+    private readonly CheckBox _waits = new() { Content = "시간 간격도", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
+    private readonly CheckBox _positions = new() { Content = "클릭 위치도", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
+    private InputHook? _hook;
+    private MacroBinding? _target;
+
+    private sealed record Choice(string Name, string Token) { public override string ToString() => Name; }
+
+    private static IEnumerable<Choice> KeyChoices()
+    {
+        Choice[] mouse =
+        [
+            new("(없음: 조합 키만)", ""), new("마우스 왼쪽 클릭", "click"), new("마우스 오른쪽 클릭", "rclick"), new("마우스 가운데 클릭", "mclick"),
+            new("마우스 더블 클릭", "dblclick"), new("휠 위로", "scroll_up"), new("휠 아래로", "scroll_down"), new("휠 왼쪽", "scroll_left"), new("휠 오른쪽", "scroll_right"),
+            new("Enter", "enter"), new("Esc", "esc"), new("Tab", "tab"), new("Space", "space"), new("Backspace", "backspace"), new("Delete", "delete"),
+            new("Insert", "insert"), new("Home", "home"), new("End", "end"), new("Page Up", "pageup"), new("Page Down", "pagedown"),
+            new("← 화살표", "left"), new("→ 화살표", "right"), new("↑ 화살표", "up"), new("↓ 화살표", "down"), new("Print Screen", "printscreen"),
+            new("볼륨 올림", "volup"), new("볼륨 내림", "voldown"), new("음소거", "mute"), new("재생/일시정지", "playpause"),
+            new("다음 곡", "nexttrack"), new("이전 곡", "prevtrack"), new("한/영", "hangul"),
+        ];
+        foreach (var c in mouse) yield return c;
+        for (char k = 'a'; k <= 'z'; k++) yield return new Choice(char.ToUpper(k).ToString(), k.ToString());
+        for (char k = '0'; k <= '9'; k++) yield return new Choice(k.ToString(), k.ToString());
+        for (int i = 1; i <= 24; i++) yield return new Choice("F" + i, "f" + i);
+        foreach (var k in new[] { "-", "=", "[", "]", ";", "'", "comma", ".", "/", "\\", "`" }) yield return new Choice(k == "comma" ? "," : k, k);
+        for (char k = '0'; k <= '9'; k++) yield return new Choice("숫자패드 " + k, "num" + k);
+    }
+
+    private UIElement BuildBuilder()
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+
+        var auto = new WrapPanel();
+        _scan.Click += (_, _) => Scan();
+        _record.Click += (_, _) => Record();
+        auto.Children.Add(_scan); auto.Children.Add(_record); auto.Children.Add(_waits); auto.Children.Add(_positions);
+        box.Children.Add(auto);
+
+        var pick = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var mods = new[] { ("Ctrl", "ctrl"), ("Shift", "shift"), ("Alt", "alt"), ("Win", "win") }
+            .Select(m => new CheckBox { Content = m.Item1, Tag = m.Item2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) }).ToList();
+        foreach (var m in mods) pick.Children.Add(m);
+        var key = new ComboBox { MinWidth = 180, Margin = new Thickness(6, 0, 6, 0), ItemsSource = KeyChoices().ToList(), SelectedIndex = 0 };
+        var held = new CheckBox { Content = "누르는 동안 유지", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        pick.Children.Add(key); pick.Children.Add(held);
+        pick.Children.Add(Btn("추가", () =>
+        {
+            var parts = mods.Where(m => m.IsChecked == true).Select(m => (string)m.Tag).ToList();
+            if (key.SelectedItem is Choice { Token.Length: > 0 } c) parts.Add(c.Token);
+            if (parts.Count == 0) { _status.Text = "조합 키나 키를 하나 고르세요."; return; }
+            string chord = string.Join('+', parts);
+            if (held.IsChecked == true) SetAction("hold " + chord);
+            else AddStep(chord);
+        }));
+        box.Children.Add(pick);
+
+        var extra = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var wait = new ComboBox { Margin = new Thickness(6, 0, 6, 0), ItemsSource = new[] { 100, 200, 300, 500, 1000, 2000, 3000 }, SelectedIndex = 0 };
+        extra.Children.Add(wait);
+        extra.Children.Add(Btn("ms 기다리기 추가", () => AddStep($"wait {wait.SelectedItem}")));
+        var text = new TextBox { MinWidth = 220, Margin = new Thickness(12, 0, 6, 0) };
+        extra.Children.Add(text);
+        extra.Children.Add(Btn("글자 입력 추가", () => { if (text.Text.Length > 0) AddStep("text " + text.Text); }));
+        extra.Children.Add(Btn("마지막 단계 지우기", RemoveLast));
+        extra.Children.Add(Btn("동작 비우기", () => SetAction("")));
+        box.Children.Add(extra);
+        return box;
+    }
+
+    private MacroBinding? Selected()
+    {
+        var row = _grid.SelectedItem as MacroBinding;
+        if (row is null) _status.Text = "먼저 표에서 줄을 고르세요. 줄이 없으면 「FM-1을 눌러서 추가」를 누르세요.";
+        return row;
+    }
+
+    private void SetAction(string action, MacroBinding? row = null)
+    {
+        if ((row ?? Selected()) is not { } b) return;
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        b.Action = action;
+        _grid.Items.Refresh();
+        if (Commit()) _status.Text = action.Length > 0 ? $"{b.Input}: {action}" : $"{b.Input}: 비웠습니다.";
+    }
+
+    /// <summary>"text" swallows the rest of the line, and a hold stands alone: nothing can follow either.</summary>
+    private void AddStep(string step)
+    {
+        if (Selected() is not { } b) return;
+        if (b.Action.StartsWith("hold ") || b.Action.StartsWith("text ") || b.Action.Contains(", text "))
+        { _status.Text = "「유지」와 「글자 입력」 뒤에는 단계를 붙일 수 없습니다. 「마지막 단계 지우기」 후 순서를 바꿔 주세요."; return; }
+        SetAction(b.Action.Trim().Length == 0 ? step : b.Action + ", " + step, b);
+    }
+
+    private void RemoveLast()
+    {
+        if (Selected() is not { } b) return;
+        int text = b.Action.StartsWith("text ") ? 0 : b.Action.IndexOf(", text ", StringComparison.Ordinal);
+        int cut = text >= 0 ? text : b.Action.LastIndexOf(',');
+        SetAction(cut > 0 ? b.Action[..cut] : "", b);
+    }
+
+    private void Scan()
+    {
+        if (Selected() is not { } b) return;
+        StopHook();
+        _target = b;
+        var rec = new MacroRecorder { RecordWaits = false };
+        _scan.Content = "키를 누르세요...";
+        _status.Text = "원하는 키 조합을 누르세요 (예: Ctrl+Shift+S).";
+        _hook = new InputHook(rec, scanOneKey: true);
+        _hook.Changed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (_hook is null || _target is not { } row) return;
+            StopHook();
+            SetAction(rec.Text, row);
+        });
+    }
+
+    private void Record()
+    {
+        if (_record.Tag is MacroRecorder done)              // second press: stop
+        {
+            var row = _target;
+            StopHook();
+            if (row is not null && done.Count > 0) SetAction(done.Text, row);
+            else _status.Text = "녹화된 것이 없습니다.";
+            return;
+        }
+        if (Selected() is not { } b) return;
+        StopHook();
+        _target = b;
+        var rec = new MacroRecorder { RecordWaits = _waits.IsChecked == true, RecordPositions = _positions.IsChecked == true };
+        _record.Tag = rec;
+        _record.Content = "■ 녹화 정지";
+        _status.Text = "녹화 중: 다른 앱으로 가서 그대로 조작한 뒤, 이 창으로 돌아와 「녹화 정지」를 누르세요. (비밀번호는 입력하지 마세요)";
+        _hook = new InputHook(rec, scanOneKey: false);
+        _hook.Changed += () => Dispatcher.BeginInvoke(() => { if (_record.Tag == rec) _status.Text = $"녹화 중: {rec.Text}"; });
+    }
+
+    private void StopHook()
+    {
+        _hook?.Dispose();
+        _hook = null;
+        _target = null;
+        _record.Tag = null;
+        _record.Content = "● 녹화 시작";
+        _scan.Content = "⌨ 키 눌러 입력";
     }
 
     private static Button Btn(string text, Action click)

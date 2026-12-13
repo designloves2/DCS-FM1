@@ -28,6 +28,6 @@ Windows 11 hides new tray icons in the overflow: tray menu -> "Show icon next to
 
 ## Macro mode
 The **mode button** (main window or tray) switches by hand between DCS and Macro. In Macro mode nothing is sent to DCS;
-FM-1 inputs type keys and mouse actions, per foreground app (`*` = all other apps). Edit under "매크로 설정...";
+FM-1 inputs type keys and mouse actions, per foreground app (`*` = all other apps). Actions are made by pressing the keys (scan), recording, or picking from lists (hooks are active only while scanning or recording);
 saved to `%APPDATA%\DCS-FM1\macros.json`. Same firmware for both modes. Programs run as administrator ignore the
 input unless the Mapper is run as administrator too.

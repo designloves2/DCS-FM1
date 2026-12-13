@@ -15,6 +15,7 @@ public sealed class WinInput : IInputSender
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint n, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
 
     private const uint KeyUp = 0x0002, Unicode = 0x0004, Extended = 0x0001;
@@ -45,6 +46,7 @@ public sealed class WinInput : IInputSender
             case StepKind.Wheel: Mouse(0x0800, s.Y * 120); break;
             case StepKind.HWheel: Mouse(0x1000, s.X * 120); break;
             case StepKind.Move: Mouse(0x0001, dx: s.X, dy: s.Y); break;
+            case StepKind.MoveTo: SetCursorPos(s.X, s.Y); break;
             case StepKind.Text:
                 foreach (char c in s.Text)
                     foreach (uint f in new[] { Unicode, Unicode | KeyUp })
