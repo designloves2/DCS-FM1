@@ -143,6 +143,24 @@ public sealed class MacroPanel : UserControl
         }));
         box.Children.Add(pick);
 
+        var special = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        special.Children.Add(new TextBlock { Text = "특수 조합", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
+        var preset = new ComboBox
+        {
+            MinWidth = 260, Margin = new Thickness(0, 0, 6, 0), SelectedIndex = 0,
+            ItemsSource = new Choice[]
+            {
+                new("Shift + 우클릭", "shift+rclick"), new("Ctrl + 클릭", "ctrl+click"), new("Alt + 클릭", "alt+click"), new("Ctrl + 휠 위 (확대)", "ctrl+scroll_up"),
+                new("Ctrl + 휠 아래 (축소)", "ctrl+scroll_down"), new("Win + D (바탕화면)", "win+d"), new("Win + E (탐색기)", "win+e"),
+                new("Win + Shift + S (화면 캡처)", "win+shift+s"), new("Win + V (클립보드 기록)", "win+v"), new("Win + Tab (작업 보기)", "win+tab"),
+                new("Alt + Tab (앱 전환)", "alt+tab"), new("Alt + F4 (창 닫기)", "alt+f4"), new("Ctrl + Shift + Esc (작업 관리자)", "ctrl+shift+esc"),
+                new("화면 잠금 (Win + L 대신)", "lock"),
+            },
+        };
+        special.Children.Add(preset);
+        special.Children.Add(Btn("넣기", () => AddStep(((Choice)preset.SelectedItem).Token)));
+        box.Children.Add(special);
+
         var extra = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var wait = new ComboBox { Margin = new Thickness(6, 0, 6, 0), ItemsSource = new[] { 100, 200, 300, 500, 1000, 2000, 3000 }, SelectedIndex = 0 };
         extra.Children.Add(wait);

@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace DcsFm1.Core.Macros;
 
-public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo }
+public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock }
 
 /// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle).</summary>
 public readonly record struct Step(StepKind Kind, int Code = 0, int X = 0, int Y = 0, string Text = "");
@@ -71,6 +71,7 @@ public static class MacroSyntax
             if (part.Length == 0) continue;
             var words = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             string head = words[0].ToLowerInvariant();
+            if (head == "lock" && words.Length == 1) { press.Add(new Step(StepKind.Lock)); continue; }
             if (head == "wait")
             {
                 if (words.Length != 2 || !int.TryParse(words[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms) || ms < 0 || ms > 10000)

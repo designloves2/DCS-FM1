@@ -19,6 +19,8 @@ public class MacroTests
         Assert.Equal([StepKind.KeyDown, StepKind.KeyDown, StepKind.KeyDown, StepKind.KeyUp, StepKind.KeyUp, StepKind.KeyUp], m.Press.Select(s => s.Kind));
         Assert.True(MacroSyntax.TryParse("ctrl+click, wait 50, alt+scroll_up, move 3 -4, text a,b", out m, out _));
         Assert.Equal("a,b", m.Press[^1].Text);
+        foreach (var good in new[] { "shift+rclick", "win+d", "ctrl+alt+delete", "lock", "ctrl+shift+esc" })
+            Assert.True(MacroSyntax.TryParse(good, out _, out _), good);
         Assert.True(MacroSyntax.TryParse("hold shift", out m, out _));
         Assert.True(m.Hold);
         foreach (var bad in new[] { "", "ctrl+banana", "wait x", "hold scroll_up", "hold a, b" })
