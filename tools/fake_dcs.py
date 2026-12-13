@@ -39,7 +39,7 @@ class Sim(FakeDcsBios):
 
 
 def main():
-    sim = Sim(load_module("FA-18C_hornet" if os.environ.get("FA18_LONG") else "FA-18C"))
+    sim = Sim(load_module("FA-18C_hornet"))
     end = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else 3600)
     print("fake DCS running", flush=True)
     last, nxt = "", 0.0
