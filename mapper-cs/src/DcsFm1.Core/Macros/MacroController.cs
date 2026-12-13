@@ -7,6 +7,10 @@ namespace DcsFm1.Core.Macros;
 public sealed class MacroController : IDisposable
 {
     private const int Pages = 8;
+    /// <summary>Knob 3 is reserved: it scrolls the list on the FM-1 screen and is never a shortcut.</summary>
+    public const int ScrollKnob = 22;
+    private int _offset;
+    private int _potStart = -1;           // learn: MASTER position when learning started
     private readonly AppController _ctl;
     private readonly object _screen = new();
     private readonly DisplayUpdate[] _pages = new DisplayUpdate[Pages];
@@ -48,6 +52,7 @@ public sealed class MacroController : IDisposable
     {
         _learn = got;
         _layer = -1;
+        _potStart = -1;
         Apply();
     }
 
@@ -55,6 +60,7 @@ public sealed class MacroController : IDisposable
     {
         if (app == Engine.ForegroundApp) return;
         Engine.ForegroundApp = app;
+        _offset = 0;
         Paint(rebuild: true);
     }
 
@@ -74,15 +80,28 @@ public sealed class MacroController : IDisposable
 
     private void OnInput(string uid, InputEvent ev)
     {
+        if (ev.Kind == Msg.KindEncoder && ev.InputId == ScrollKnob)
+        {
+            if (_learn is null && Profile.MacroMode) Scroll(Math.Sign(ev.Value));
+            return;
+        }
         if (_learn is { } got)
         {
+            string? pot = null;
+            if (ev.Kind == Msg.KindPot)
+            {
+                int v = ev.Value & 0xFF;
+                if (_potStart < 0) _potStart = v;
+                if (Math.Abs(v - _potStart) < MacroEngine.PotStep) return;      // ignore jitter
+                pot = $"pot:{ev.InputId}:{(v > _potStart ? "up" : "down")}";
+            }
             if (ev.Kind == Msg.KindButton && ev.Value == 1 && _layer < 0) { _layer = ev.InputId; return; }   // wait: tap or layer?
             string? input = ev.Kind switch
             {
                 Msg.KindButton when ev.Value == 0 && ev.InputId == _layer => $"button:{ev.InputId}",
                 Msg.KindButton when ev.Value == 1 => $"button:{ev.InputId}@button:{_layer}",
                 Msg.KindEncoder => $"encoder:{ev.InputId}:{(ev.Value > 0 ? "cw" : "ccw")}",
-                _ => null,
+                _ => pot,
             };
             if (input is null) return;
             if (ev.Kind == Msg.KindEncoder && _layer >= 0) input += $"@button:{_layer}";
@@ -105,13 +124,34 @@ public sealed class MacroController : IDisposable
             if (rebuild)
             {
                 string? app = Engine.ForegroundApp;
-                var list = Profile.For(app ?? "*")?.Bindings.Where(b => b.Action.Trim().Length > 0).Take(Pages).ToList() ?? [];
+                var list = Listed().Skip(_offset).Take(Pages).ToList();
                 for (int i = 0; i < Pages; i++)
                     _pages[i] = i < list.Count ? Screen((byte)i, list[i]) : new DisplayUpdate((byte)i, i == 0 ? "MACRO" : "", "", "");
             }
             foreach (var uid in _ctl.Runtime.ConnectedUids())
                 foreach (var p in _pages)
                     if (p is not null) _ctl.Runtime.Show(uid, p);
+        }
+    }
+
+    private List<MacroBinding> Listed() =>
+        Profile.For(Engine.ForegroundApp ?? "*")?.Bindings.Where(b => b.Action.Trim().Length > 0).ToList() ?? [];
+
+    /// <summary>Move the FM-1 list by one line and show the list (not the big view).</summary>
+    private void Scroll(int step)
+    {
+        lock (_screen)
+        {
+            _offset = Math.Clamp(_offset + step, 0, Math.Max(0, Listed().Count - Pages));
+            _lastFired = 0; _focused = -1;
+            Paint(rebuild: true);
+            // a page without a widget cannot be shown big: focusing it brings the list back
+            var plain = _pages[0] with { Widget = 0 };
+            foreach (var uid in _ctl.Runtime.ConnectedUids())
+            {
+                _ctl.Runtime.Show(uid, plain);
+                _ctl.Runtime.Focus(uid, 0);
+            }
         }
     }
 

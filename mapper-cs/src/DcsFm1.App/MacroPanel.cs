@@ -25,7 +25,7 @@ public sealed class MacroPanel : UserControl
         var help = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기",
+            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기  (노브 3은 FM-1 화면 목록 넘기기 전용)",
         };
         DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
 
