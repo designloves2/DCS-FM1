@@ -7,6 +7,9 @@ namespace DcsFm1.Core.Macros;
 public sealed class MacroController : IDisposable
 {
     private const int Pages = 8;
+    private long _volumeUntil, _volumeSent;
+    private int _volume;
+    private Timer? _volumeLater;
     /// <summary>Knob 3 is reserved: it scrolls the list on the FM-1 screen and is never a shortcut.</summary>
     public const int ScrollKnob = 22;
     private int _offset;
@@ -100,7 +103,11 @@ public sealed class MacroController : IDisposable
             Apply();
             got(input);
         }
-        else if (Profile.MacroMode) Engine.OnInput(ev);
+        else if (Profile.MacroMode)
+        {
+            Engine.OnInput(ev);
+            if (ev.Kind == Msg.KindPot) ShowVolume(((ev.Value & 0xFF) * 100 + 63) / 127);
+        }
     }
 
     /// <summary>Send the Macro screen. Called on mode/app changes and once a second (an FM-1 may just have connected).</summary>
@@ -109,6 +116,7 @@ public sealed class MacroController : IDisposable
         if (!Profile.MacroMode) return;
         // redrawing the FM-1 screen while a knob is turning slows the unit: skip the periodic refresh then
         if (!rebuild && Environment.TickCount64 - _lastFired < 2000) return;
+        if (!rebuild && Environment.TickCount64 < _volumeUntil) return;   // the volume knob is on screen
         lock (_screen)
         {
             if (rebuild)
@@ -121,6 +129,35 @@ public sealed class MacroController : IDisposable
             foreach (var uid in _ctl.Runtime.ConnectedUids())
                 foreach (var p in _pages)
                     if (p is not null) _ctl.Runtime.Show(uid, p);
+        }
+    }
+
+    /// <summary>Big volume knob on the FM-1. At most one redraw per 80 ms; the last position is always sent.</summary>
+    private void ShowVolume(int percent)
+    {
+        lock (_screen)
+        {
+            _volume = percent;
+            _volumeUntil = Environment.TickCount64 + 3500;      // the big view stays 3 s
+            long wait = _volumeSent + 80 - Environment.TickCount64;
+            if (wait <= 0) SendVolume();
+            else
+            {
+                _volumeLater ??= new Timer(_ => { lock (_screen) if (Profile.MacroMode) SendVolume(); });
+                _volumeLater.Change(wait, Timeout.Infinite);
+            }
+        }
+    }
+
+    private void SendVolume()
+    {
+        _volumeSent = Environment.TickCount64;
+        _focused = -1;                                          // the next macro redraws the big view
+        var page = new DisplayUpdate(Pages - 1, "VOLUME", _volume.ToString(), "%", Widget: 1, Pos: (byte)(_volume * 255 / 100));
+        foreach (var uid in _ctl.Runtime.ConnectedUids())
+        {
+            _ctl.Runtime.Show(uid, page);
+            _ctl.Runtime.Focus(uid, Pages - 1);
         }
     }
 
@@ -173,6 +210,7 @@ public sealed class MacroController : IDisposable
     public void Dispose()
     {
         _ctl.Runtime.SetIntercept(null);
+        _volumeLater?.Dispose();
         Engine.Dispose();
     }
 }
