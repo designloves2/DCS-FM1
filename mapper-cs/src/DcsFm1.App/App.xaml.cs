@@ -85,7 +85,9 @@ public partial class App : Application
         Ctl.StartDcsBios();
         string? macroFile = bench || demo ? null
             : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DCS-FM1", "macros.json");
-        Macros = new Core.Macros.MacroController(Ctl, new WinInput(), macroFile);
+        VolumeOsd? osd = null;
+        var input = new WinInput { VolumeSet = v => Dispatcher.BeginInvoke(() => (osd ??= new VolumeOsd()).ShowVolume(v)) };
+        Macros = new Core.Macros.MacroController(Ctl, input, macroFile);
         if (!bench && !demo && !Ctl.HasDcsBios) Macros.SetMode(true);      // no DCS-BIOS: only Macro mode works
         Tray = new TrayHost();
         Tray.ShowMode(Macros.MacroMode);
