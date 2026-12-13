@@ -1,5 +1,5 @@
 using System.IO;
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, ComboBox> _act = [];
     private readonly ComboBox _step = new(), _mode = new();
     private readonly TextBox _setValue = new(), _label = new() { MaxLength = 16 }, _unit = new() { MaxLength = 4 }, _hold = new();
-    private readonly CheckBox _invert = new() { Content = "invert direction / pot" }, _show = new() { Content = "show on FM-1 display" };
+    private readonly CheckBox _invert = new() { Content = "방향 반대로" }, _show = new() { Content = "FM-1 화면에 표시" };
 
     public MainWindow(AppController ctl)
     {
@@ -96,107 +96,144 @@ public partial class MainWindow : Window
         g.Children.Add(t); g.Children.Add(el);
     }
 
+    private Brush Res(string key) => (Brush)FindResource(key);
+
+    private Border CardBox(UIElement child) =>
+        new() { Background = Res("Card"), CornerRadius = new CornerRadius(14), Padding = new Thickness(16), Child = child };
+
+    private Button Nav(string text, Action click)
+    {
+        var b = new Button { Content = text, Style = (Style)FindResource("Nav"), Margin = new Thickness(0, 0, 0, 2) };
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    private TextBlock Heading(string text) => new() { Text = text, Foreground = Res("Muted"), FontSize = 11, Margin = new Thickness(12, 18, 0, 6) };
+
     private UIElement BuildUi()
     {
-        var root = new Grid { Margin = new Thickness(10) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(130) });
-
-        // top bar
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var app = (App)Application.Current;
-        var mode = Btn("", (_, _) => app.Macros.SetMode(!app.Macros.MacroMode));
-        mode.FontWeight = FontWeights.Bold;
-        buttons.Children.Add(mode);
-        buttons.Children.Add(Btn("Scan FM-1", (_, _) => { _ctl.ScanPorts(); RefreshAll(); }));
-        buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
-        buttons.Children.Add(Btn("⇄ 펌웨어 전환", (_, _) => OpenFirmware(switchNow: true)));
-        buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));
-        buttons.Children.Add(Btn("설정 불러오기", (_, _) => ImportSettings()));
-        buttons.Children.Add(Btn("설정 저장", (_, _) => ExportSettings()));
-        buttons.Children.Add(Btn("RUN", (_, _) => Run()));
-        buttons.Children.Add(Btn("STOP", (_, _) => { _ctl.Stop(); RefreshStatus(); }));
-        DockPanel.SetDock(buttons, Dock.Right);
-        var status = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _bios.Margin = new Thickness(0, 0, 18, 0);
-        status.Children.Add(_bios); status.Children.Add(_devs);
-        // one FM-1 (now and then two): a small picker with its name is all the room the devices need
-        var devices = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        devices.Children.Add(new TextBlock { Text = "FM-1", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        _alias.Width = 180; _alias.Margin = new Thickness(8, 0, 0, 0); _alias.ToolTip = "이름 (alias)";
-        _alias.LostFocus += (_, _) => AliasChanged();
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(212) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        // ---- sidebar: mode, the FM-1, tools
+        var side = new StackPanel { Margin = new Thickness(12, 16, 12, 12) };
+        side.Children.Add(new TextBlock { Text = "DCS-FM1", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(12, 0, 0, 0) });
+        side.Children.Add(Heading("모드"));
+        var dcsMode = Nav("✈  DCS World", () => app.Macros.SetMode(false));
+        var macroMode = Nav("⌨  매크로", () => app.Macros.SetMode(true));
+        side.Children.Add(dcsMode); side.Children.Add(macroMode);
+
+        side.Children.Add(Heading("FM-1"));
+        _devs.Margin = new Thickness(12, 0, 0, 8);
+        side.Children.Add(_devs);
+        _devList.Width = double.NaN; _devList.Margin = new Thickness(0, 0, 0, 6);
         _devList.SelectionChanged += (_, _) => DeviceChanged();
-        devices.Children.Add(_devList); devices.Children.Add(_alias);
-        DockPanel.SetDock(devices, Dock.Bottom);
-        top.Children.Add(devices); top.Children.Add(buttons); top.Children.Add(status);
-        Grid.SetRow(top, 0); root.Children.Add(top);
+        side.Children.Add(_devList);
+        _alias.ToolTip = "이름 (alias)";
+        _alias.LostFocus += (_, _) => AliasChanged();
+        side.Children.Add(_alias);
 
-        // three columns
-        var body = new Grid();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 400 });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(380) });
-        Grid.SetRow(body, 1); root.Children.Add(body);
+        side.Children.Add(Heading("펌웨어"));
+        side.Children.Add(Nav("⇄  펌웨어 전환", () => OpenFirmware(switchNow: true)));
+        side.Children.Add(Nav("⚙  백업·복원", () => OpenFirmware()));
+        side.Children.Add(Heading("설정"));
+        side.Children.Add(Nav("⤓  저장", ExportSettings));
+        side.Children.Add(Nav("⤒  불러오기", ImportSettings));
+        side.Children.Add(Heading("도구"));
+        side.Children.Add(Nav("↻  FM-1 다시 찾기", () => { _ctl.ScanPorts(); RefreshAll(); }));
+        side.Children.Add(Nav("▣  가상 FM-1", () => app.OpenVirtualPanel()));
+        side.Children.Add(Nav("≡  기록 보기", () => _log.Visibility = _log.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible));
+        var sideBox = new Border { Background = Res("Side"), Child = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        root.Children.Add(sideBox);
 
-        var mid = new DockPanel { Margin = new Thickness(4, 0, 4, 0) };
-        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var bb = new StackPanel { Orientation = Orientation.Horizontal };
-        bb.Children.Add(Btn("Learn", (_, _) => Learn()));
-        bb.Children.Add(Btn("Assign selected control", (_, _) => Assign()));
-        bb.Children.Add(Btn("Delete mapping", (_, _) => DeleteMapping()));
-        DockPanel.SetDock(bb, Dock.Right);
-        bar.Children.Add(bb); bar.Children.Add(_input);
-        DockPanel.SetDock(bar, Dock.Top);
-        mid.Children.Add(bar);
-        mid.Children.Add(BuildEditor());
-        _table.Height = 170;
+        // ---- main: header, page, log
+        var main = new DockPanel { Margin = new Thickness(20, 16, 20, 16) };
+        Grid.SetColumn(main, 1); root.Children.Add(main);
+
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        var run = new Button { Content = "▶  RUN", Style = (Style)FindResource("Primary"), Padding = new Thickness(22, 8, 22, 8), Margin = new Thickness(8, 0, 0, 0) };
+        run.Click += (_, _) => Run();
+        var stop = new Button { Content = "■  STOP", Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(8, 0, 0, 0) };
+        stop.Click += (_, _) => { _ctl.Stop(); RefreshStatus(); };
+        DockPanel.SetDock(stop, Dock.Right); header.Children.Add(stop);
+        DockPanel.SetDock(run, Dock.Right); header.Children.Add(run);
+        _bios.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(_bios, Dock.Right); header.Children.Add(_bios);
+        var titles = new StackPanel();
+        var title = new TextBlock { FontSize = 24, FontWeight = FontWeights.Bold };
+        var sub = new TextBlock { Foreground = Res("Muted") };
+        titles.Children.Add(title); titles.Children.Add(sub);
+        header.Children.Add(titles);
+        DockPanel.SetDock(header, Dock.Top); main.Children.Add(header);
+
+        _log.Height = 120; _log.Margin = new Thickness(0, 12, 0, 0); _log.FontFamily = new FontFamily("Consolas");
+        _log.Visibility = Visibility.Collapsed;
+        DockPanel.SetDock(_log, Dock.Bottom); main.Children.Add(_log);
+
+        var pages = new Grid();
+        main.Children.Add(pages);
+
+        // ---- DCS page: mappings on the left, the aircraft's controls on the right
+        var dcs = new Grid();
+        dcs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 380 });
+        dcs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        dcs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
+
+        var mid = new DockPanel();
+        _input.Text = "「입력 배우기」를 누르고 FM-1을 조작하세요";
+        _input.Foreground = Res("Accent"); _input.Margin = new Thickness(0, 10, 0, 10); _input.TextWrapping = TextWrapping.Wrap;
+        var learn = new Button { Content = "① 입력 배우기", Style = (Style)FindResource("Primary") };
+        learn.Click += (_, _) => Learn();
+        var assign = new Button { Content = "② 선택한 컨트롤 지정", Margin = new Thickness(8, 0, 0, 0) };
+        assign.Click += (_, _) => Assign();
+        var remove = new Button { Content = "매핑 삭제", Margin = new Thickness(8, 0, 0, 0) };
+        remove.Click += (_, _) => DeleteMapping();
+        var bar = new StackPanel { Orientation = Orientation.Horizontal };
+        bar.Children.Add(learn); bar.Children.Add(assign); bar.Children.Add(remove);
+        DockPanel.SetDock(bar, Dock.Top); mid.Children.Add(bar);
+        DockPanel.SetDock(_input, Dock.Top); mid.Children.Add(_input);
+        _table.Height = 190;
         var gv = new GridView();
-        foreach (var (h, w, path) in new[] { ("Input", 90, "Input"), ("Control", 170, "Control"), ("CW / Press", 90, "A1"), ("CCW / Release", 100, "A2"), ("Long", 70, "A3"), ("Display", 110, "Disp") })
+        foreach (var (h, w, path) in new[] { ("입력", 90, "Input"), ("컨트롤", 180, "Control"), ("오른쪽/누름", 90, "A1"), ("왼쪽/뗌", 80, "A2"), ("길게", 60, "A3"), ("화면", 90, "Disp") })
             gv.Columns.Add(new GridViewColumn { Header = h, Width = w, DisplayMemberBinding = new System.Windows.Data.Binding(path) });
         _table.View = gv;
         _table.SelectionChanged += (_, _) => MappingSelected();
-        DockPanel.SetDock(_table, Dock.Top);
-        mid.Children.Add(_table);
-        // the editor must fill the rest: re-add it last
-        mid.Children.Remove(mid.Children[1]);
-        mid.Children.Add(BuildEditorHost());
-        Grid.SetColumn(mid, 2); body.Children.Add(mid);
-        var s2 = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch };
-        Grid.SetColumn(s2, 3); body.Children.Add(s2);
+        DockPanel.SetDock(_table, Dock.Top); mid.Children.Add(_table);
+        mid.Children.Add(BuildEditor());
+        dcs.Children.Add(CardBox(mid));
 
         var right = new DockPanel();
-        _search.ToolTip = "Search F/A-18C controls (e.g. cont ctl ddi)";
+        var head = new TextBlock { Text = "F/A-18C 컨트롤 검색", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 8) };
+        DockPanel.SetDock(head, Dock.Top); right.Children.Add(head);
+        _search.ToolTip = "예: cont ctl ddi";
         _search.TextChanged += (_, _) => FillControls();
-        DockPanel.SetDock(_search, Dock.Top);
-        _search.Margin = new Thickness(0, 0, 0, 4);
-        DockPanel.SetDock(_ctlInfo, Dock.Bottom);
-        right.Children.Add(_search); right.Children.Add(_ctlInfo); right.Children.Add(_ctlList);
+        _search.Margin = new Thickness(0, 0, 0, 8);
+        DockPanel.SetDock(_search, Dock.Top); right.Children.Add(_search);
+        DockPanel.SetDock(_ctlInfo, Dock.Bottom); right.Children.Add(_ctlInfo);
+        right.Children.Add(_ctlList);
         _ctlList.SelectionChanged += (_, _) => ControlSelected();
         _ctlList.MouseDoubleClick += (_, _) => Assign();
-        Grid.SetColumn(right, 4); body.Children.Add(right);
+        var rightCard = CardBox(right);
+        Grid.SetColumn(rightCard, 2); dcs.Children.Add(rightCard);
+        pages.Children.Add(dcs);
 
-        _log.Margin = new Thickness(0, 8, 0, 0);
-        _log.FontFamily = new FontFamily("Consolas");
-        Grid.SetRow(_log, 2); root.Children.Add(_log);
-
-        // the DCS / Macro switch swaps the whole body (and the DCS-only buttons)
-        var dcsParts = new UIElement[] { mid, s2, right };
-        var dcsButtons = buttons.Children.OfType<Button>().Where(b => b.Content is "RUN" or "STOP").ToList();
+        // ---- macro page
         _macros = new MacroPanel(app.Macros);
-        Grid.SetColumn(_macros, 2); Grid.SetColumnSpan(_macros, 3); body.Children.Add(_macros);
+        pages.Children.Add(_macros);
+
         void ShowMode()
         {
             bool macro = app.Macros.MacroMode;
-            mode.Content = macro ? "모드: 매크로" : "모드: DCS";
+            dcsMode.Style = (Style)FindResource(macro ? "Nav" : "NavOn");
+            macroMode.Style = (Style)FindResource(macro ? "NavOn" : "Nav");
+            title.Text = macro ? "매크로" : "DCS World";
+            sub.Text = macro ? "바꾸면 바로 저장·적용됩니다. 맵퍼가 앞에 있을 때는 실행하지 않습니다." : "FM-1 입력을 F/A-18C 조작에 연결합니다.";
             if (!macro && _macros.Visibility == Visibility.Visible) _macros.Leave();
             if (macro && _macros.Visibility != Visibility.Visible) _macros.Refresh();
             _macros.Visibility = macro ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var el in dcsParts.Concat(dcsButtons)) el.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
-            _bios.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
+            dcs.Visibility = run.Visibility = stop.Visibility = _bios.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
         }
         _macros.Visibility = Visibility.Collapsed;
         ShowMode();
@@ -204,7 +241,6 @@ public partial class MainWindow : Window
         return root;
     }
 
-    private FrameworkElement _editorHost = null!;
     private MacroPanel _macros = null!;
 
     /// <summary>Keep macro edits when the app quits.</summary>
@@ -213,15 +249,19 @@ public partial class MainWindow : Window
         if (_macros.Visibility == Visibility.Visible) _macros.Leave();
     }
 
-    private UIElement BuildEditorHost() => _editorHost;
-
     private UIElement BuildEditor()
     {
-        var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        static Grid Form()
+        {
+            var f = new Grid();
+            f.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            f.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            return f;
+        }
+        var g = Form();            // what the input does
+        var screen = Form();       // what the FM-1 shows
         int r = 0;
-        foreach (var (key, label) in new[] { ("clockwise", "clockwise"), ("counterclockwise", "counterclockwise"), ("press", "press"), ("release", "release"), ("long_press", "long press") })
+        foreach (var (key, label) in new[] { ("clockwise", "오른쪽으로 돌림"), ("counterclockwise", "왼쪽으로 돌림"), ("press", "누름"), ("release", "뗌"), ("long_press", "길게 누름") })
         {
             var cb = new ComboBox { ItemsSource = ActionNames };
             cb.SelectionChanged += (_, _) => EditChanged();
@@ -230,27 +270,37 @@ public partial class MainWindow : Window
         }
         _step.ItemsSource = Enumerable.Range(1, 16).ToList();
         _step.SelectionChanged += (_, _) => EditChanged();
-        Row(g, r++, "step (xN)", _step);
+        Row(g, r++, "한 칸에 (xN)", _step);
         _setValue.TextChanged += (_, _) => EditChanged();
-        Row(g, r++, "SET value", _setValue);
+        Row(g, r++, "SET 값", _setValue);
         _invert.Checked += (_, _) => EditChanged(); _invert.Unchecked += (_, _) => EditChanged();
         Row(g, r++, "", _invert);
+        r = 0;
         _show.Checked += (_, _) => EditChanged(); _show.Unchecked += (_, _) => EditChanged();
-        Row(g, r++, "", _show);
+        Row(screen, r++, "", _show);
         ScreenText.AsciiOnly(_label);
         _label.TextChanged += (_, _) => EditChanged();
-        Row(g, r++, "label", _label);
+        Row(screen, r++, "화면 이름", _label);
         ScreenText.AsciiOnly(_unit);
         _unit.TextChanged += (_, _) => EditChanged();
-        Row(g, r++, "unit", _unit);
+        Row(screen, r++, "단위", _unit);
         _mode.ItemsSource = Modes;
         _mode.SelectionChanged += (_, _) => EditChanged();
-        Row(g, r++, "display mode", _mode);
+        Row(screen, r++, "표시 방식", _mode);
         _hold.TextChanged += (_, _) => EditChanged();
-        Row(g, r++, "hold (s)", _hold);
-        var box = new GroupBox { Header = "Selected mapping", Content = new ScrollViewer { Content = g, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Margin = new Thickness(0, 8, 0, 0) };
-        _editorHost = box;
-        return box;
+        Row(screen, r++, "유지 (초)", _hold);
+        var two = new Grid();
+        two.ColumnDefinitions.Add(new ColumnDefinition());
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        two.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(screen, 2);
+        g.VerticalAlignment = screen.VerticalAlignment = VerticalAlignment.Top;
+        two.Children.Add(g); two.Children.Add(screen);
+        return new GroupBox
+        {
+            Header = "선택한 매핑", Margin = new Thickness(0, 12, 0, 0),
+            Content = new ScrollViewer { Content = two, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+        };
     }
 
     // ---- refresh -----------------------------------------------------------------------------------------------------------------------
@@ -260,7 +310,7 @@ public partial class MainWindow : Window
         RefreshStatus();
         RefreshDevices();
         RefreshTable();
-        if (_ctl.PendingLearn is { } p && p.Uid == _uid) _input.Text = $"Input: {p.Type} {p.Id}  (choose a control, then Assign)";
+        if (_ctl.PendingLearn is { } p && p.Uid == _uid) _input.Text = $"입력: {p.Type} {p.Id}  (오른쪽에서 컨트롤을 고른 뒤 「지정」)";
     }
 
     private void RefreshStatus()
@@ -273,20 +323,20 @@ public partial class MainWindow : Window
         _bios.Inlines.Add($"  ({_ctl.Catalog.Controls.Count} controls)");
         int online = _ctl.Devices().Count(d => d.State == "online");
         _devs.Inlines.Clear();
-        _devs.Inlines.Add("FM-1 online: ");
-        _devs.Inlines.Add(new System.Windows.Documents.Run(online.ToString()) { FontWeight = FontWeights.Bold });
-        _devs.Inlines.Add("   ");
+        _devs.Inlines.Add(new System.Windows.Documents.Run("● ") { Foreground = online > 0 ? Res("Accent") : Res("FgDisabled") });
+        _devs.Inlines.Add(online > 0 ? $"연결됨 {online}" : "연결 안 됨");
+        _devs.Inlines.Add("  ·  ");
         if (((App)Application.Current).Macros.MacroMode) _devs.Inlines.Add("매크로");
         else if (_ctl.Runtime.Engine.Running)
             _devs.Inlines.Add(new System.Windows.Documents.Run("RUNNING") { FontWeight = FontWeights.Bold, Foreground = (Brush)new BrushConverter().ConvertFromString("#3a8a2a")! });
         else _devs.Inlines.Add("stopped");
-        if (_ctl.PendingLearn is { } p && p.Uid == _uid && _input.Text.StartsWith("Learning")) _input.Text = $"Input: {p.Type} {p.Id}  (choose a control, then Assign)";
+        if (_ctl.PendingLearn is { } p && p.Uid == _uid && _input.Text.StartsWith("배우는 중")) _input.Text = $"입력: {p.Type} {p.Id}  (오른쪽에서 컨트롤을 고른 뒤 「지정」)";
         var rows = _ctl.Devices();
         if (_devList.Items.Count != rows.Count || rows.Select((r, i) => DevText(r) != (string)((ListBoxItem)_devList.Items[i]).Content).Any())
             RefreshDevices();
     }
 
-    private static string DevText(DeviceRow r) => $"{r.Alias}  [{r.State}]  {r.Uid[..Math.Min(12, r.Uid.Length)]}";
+    private static string DevText(DeviceRow r) => r.State == "online" ? r.Alias : $"{r.Alias}  (꺼짐)";
 
     private void RefreshDevices()
     {
@@ -320,6 +370,7 @@ public partial class MainWindow : Window
             _table.Items.Add(row);
             if (row.Id == keep) _table.SelectedItem = row;
         }
+        if (_table.SelectedItem is null && _table.Items.Count > 0) _table.SelectedIndex = 0;
         _building = false;
         MappingSelected();
     }
@@ -421,7 +472,7 @@ public partial class MainWindow : Window
     {
         if (_uid is null) { MessageBox.Show(this, "Select a device first.", "Learn"); return; }
         _ctl.StartLearn(_uid);
-        _input.Text = "Learning... operate a button or turn a knob on the FM-1";
+        _input.Text = "배우는 중... FM-1의 버튼을 누르거나 노브를 돌리세요";
     }
 
     private void Assign()

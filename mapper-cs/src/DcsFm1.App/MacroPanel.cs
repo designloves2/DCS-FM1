@@ -11,67 +11,98 @@ namespace DcsFm1.App;
 public sealed class MacroPanel : UserControl
 {
     private readonly MacroController _mac;
-    private readonly ComboBox _apps = new() { MinWidth = 200 };
-    private readonly ComboBox _running = new() { MinWidth = 180 };
-    private readonly DataGrid _grid = new() { AutoGenerateColumns = false, CanUserAddRows = false, HeadersVisibility = DataGridHeadersVisibility.Column };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly ComboBox _apps = new() { MinWidth = 180 };
+    private readonly ComboBox _running = new() { MinWidth = 150 };
+    private readonly ListBox _list = new() { Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0) };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private ObservableCollection<MacroBinding> _rows = [];
     private AppMacros? _app;
+
+    // the editor on the right shows the selected line
+    private readonly TextBlock _title = new() { FontSize = 18, FontWeight = FontWeights.Bold };
+    private readonly TextBox _label = new() { MaxLength = 16, FontSize = 14 };
+    private readonly TextBlock _action = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _editor = new();
+    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _pressRow = new(), _knobTab = new(), _keyTab = new(), _moreTab = new();
+    private readonly RadioButton _keySeg = new() { Content = "단축키·마우스", IsChecked = true }, _knobSeg = new() { Content = "노브" }, _moreSeg = new() { Content = "앱·글자·대기" };
+    private bool _loading;
 
     public MacroPanel(MacroController mac)
     {
         _mac = mac;
-        var root = new DockPanel { Margin = new Thickness(6, 0, 0, 0) };
-        var help = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기  (PRESETS 노브는 FM-1 목록 넘기기, MASTER는 시스템 볼륨 전용)",
-        };
-        DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 380 });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(440) });
 
-        var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        top.Children.Add(new TextBlock { Text = "앱", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        // ---- left: which app, and its lines
+        var left = new DockPanel();
+        var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        _apps.Margin = new Thickness(0, 0, 6, 0);
         top.Children.Add(_apps);
-        top.Children.Add(Btn("앱 삭제", RemoveApp));
+        top.Children.Add(Btn("삭제", RemoveApp));
+        _running.Margin = new Thickness(18, 0, 6, 0); _running.ToolTip = "실행 중인 앱";
         top.Children.Add(_running);
-        top.Children.Add(Btn("실행 중인 앱 추가", AddApp));
-        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+        top.Children.Add(Btn("＋ 앱 추가", AddApp));
+        DockPanel.SetDock(top, Dock.Top); left.Children.Add(top);
 
-        var bottom = new StackPanel();
-        var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        row.Children.Add(Btn("FM-1을 눌러서 추가", LearnOne));
-        row.Children.Add(Btn("선택 줄 삭제", DeleteRow));
-        row.Children.Add(new TextBlock { Text = "바꾸면 바로 저장·적용됩니다. 맵퍼 창이 앞에 있을 때는 실행하지 않으니 다른 앱에서 눌러 보세요.", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 0, 0) });
-        bottom.Children.Add(row);
-        bottom.Children.Add(BuildBuilder());
-        bottom.Children.Add(_status);
-        DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
+        var add = Btn("＋  FM-1을 눌러서 추가", LearnOne);
+        add.Style = (Style)FindResource("Primary"); add.Padding = new Thickness(14, 11, 14, 11); add.Margin = new Thickness(0, 10, 6, 0);
+        DockPanel.SetDock(add, Dock.Bottom); left.Children.Add(add);
 
-        var input = Column("입력", nameof(MacroBinding.Input), 220, readOnly: true);
-        ((Binding)input.Binding).Converter = new InputNames();
-        ((Binding)input.Binding).Mode = BindingMode.OneWay;
-        _grid.Columns.Add(input);
-        var label = Column("FM-1 화면 이름 (영문)", nameof(MacroBinding.Label), 180);
-        _grid.Columns.Add(label);
-        _grid.PreparingCellForEdit += (_, e) => { if (e.Column == label && e.EditingElement is TextBox box) ScreenText.AsciiOnly(box); };
-        _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0, readOnly: true));
-        _grid.Columns.Add(Column("속도(배)", nameof(MacroBinding.Repeat), 80, readOnly: true));
-        _grid.Background = (System.Windows.Media.Brush)FindResource("Base");
-        _grid.RowBackground = _grid.Background;
-        _grid.Foreground = (System.Windows.Media.Brush)FindResource("Fg");
-        var header = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
-        header.Setters.Add(new Setter(BackgroundProperty, FindResource("Win")));
-        header.Setters.Add(new Setter(ForegroundProperty, FindResource("Fg")));
-        header.Setters.Add(new Setter(PaddingProperty, new Thickness(8, 4, 8, 4)));
-        _grid.ColumnHeaderStyle = header;
-        root.Children.Add(_grid);
+        _list.ItemContainerStyle = (Style)FindResource("CardRow");
+        _list.ItemTemplate = (DataTemplate)FindResource("BindingRow");
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        left.Children.Add(_list);
+        root.Children.Add(left);
+
+        // ---- right: the editor
+        BuildEditor();
+        _empty.Text = "왼쪽에서 줄을 고르거나\n「FM-1을 눌러서 추가」를 누르세요.\n\nPRESETS 노브 = FM-1 목록 넘기기\nMASTER = 시스템 볼륨";
+        _empty.Foreground = (System.Windows.Media.Brush)FindResource("Muted");
+        var right = new DockPanel();
+        _status.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
+        _status.Margin = new Thickness(0, 10, 0, 0);
+        DockPanel.SetDock(_status, Dock.Bottom); right.Children.Add(_status);
+        var holder = new Grid();
+        holder.Children.Add(new ScrollViewer { Content = _editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) });
+        holder.Children.Add(_empty);
+        right.Children.Add(holder);
+        var card = new Border { Background = (System.Windows.Media.Brush)FindResource("Card"), CornerRadius = new CornerRadius(14), Padding = new Thickness(18), Child = right };
+        Grid.SetColumn(card, 2); root.Children.Add(card);
         Content = root;
 
         _apps.SelectionChanged += (_, _) => ShowApp();
         _running.DropDownOpened += (_, _) => FillRunning();
+        _list.SelectionChanged += (_, _) => { StopHook(); ShowSelected(); };
         FillApps(_mac.Profile.Apps.FirstOrDefault()?.Process);
-        _grid.SelectionChanged += (_, _) => StopHook();
-        _grid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(() => Commit());
+        ShowSelected();
+    }
+
+    private void ShowSelected()
+    {
+        var b = _list.SelectedItem as MacroBinding;
+        _editor.Visibility = b is null ? Visibility.Collapsed : Visibility.Visible;
+        _empty.Visibility = b is null ? Visibility.Visible : Visibility.Collapsed;
+        if (b is null) return;
+        _loading = true;
+        _title.Text = MacroInput.Describe(b.Input);
+        if (_label.Text != b.Label) _label.Text = b.Label;
+        _action.Text = b.Action.Length > 0 ? b.Action : "아직 동작이 없습니다";
+        _action.Opacity = b.Action.Length > 0 ? 1 : 0.5;
+        var kind = MacroInput.Split(b.Input).Base.Split(':')[0];
+        bool knob = kind is "encoder" or "pot";
+        _pressRow.Visibility = kind == "button" ? Visibility.Visible : Visibility.Collapsed;
+        _knobSeg.Visibility = knob ? Visibility.Visible : Visibility.Collapsed;
+        if (!knob && _knobSeg.IsChecked == true) _keySeg.IsChecked = true;
+        _loading = false;
+    }
+
+    private void RefreshList()
+    {
+        _list.Items.Refresh();
+        ShowSelected();
     }
 
     /// <summary>Show what the profile holds now.</summary>
@@ -92,9 +123,9 @@ public sealed class MacroPanel : UserControl
 
     // ---- making an action without typing it ---------------------------------------------------------------------------
 
-    private readonly Button _scan = new() { Content = "⌨ 키·마우스 눌러 입력", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
-    private readonly Button _record = new() { Content = "● 녹화 시작", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
-    private readonly CheckBox _waits = new() { Content = "시간 간격도", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
+    private readonly Button _scan = new() { Content = "⌨ 키·마우스 눌러 입력" };
+    private readonly Button _record = new() { Content = "● 녹화 시작" };
+    private readonly CheckBox _waits = new() { Content = "시간 간격도", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
     private readonly CheckBox _positions = new() { Content = "클릭 위치도", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
     private InputHook? _hook;
     private MacroBinding? _target;
@@ -121,41 +152,79 @@ public sealed class MacroPanel : UserControl
         for (char k = '0'; k <= '9'; k++) yield return new Choice("숫자패드 " + k, "num" + k);
     }
 
-    private UIElement BuildBuilder()
-    {
-        var box = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+    private TextBlock Caption(string text) => new() { Text = text, Foreground = (System.Windows.Media.Brush)FindResource("Muted"), Margin = new Thickness(0, 16, 0, 6) };
 
-        var auto = new WrapPanel();
+    private static WrapPanel Line(params UIElement[] items)
+    {
+        var w = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var i in items)
+        {
+            if (i is FrameworkElement f) f.Margin = new Thickness(0, 0, 6, 0);
+            w.Children.Add(i);
+        }
+        return w;
+    }
+
+    private void BuildEditor()
+    {
+        var head = new DockPanel();
+        var del = Btn("삭제", DeleteRow);
+        DockPanel.SetDock(del, Dock.Right); head.Children.Add(del); head.Children.Add(_title);
+        _editor.Children.Add(head);
+
+        _editor.Children.Add(Caption("FM-1 화면 이름 (영문)"));
+        ScreenText.AsciiOnly(_label);
+        _label.TextChanged += (_, _) =>
+        {
+            if (_loading || _list.SelectedItem is not MacroBinding b) return;
+            b.Label = _label.Text;
+            _list.Items.Refresh();
+        };
+        _label.LostFocus += (_, _) => Commit();
+        _editor.Children.Add(_label);
+
+        // how the button is pressed
+        _pressRow.Children.Add(Caption("누르는 방식"));
+        _pressRow.Children.Add(Line(Btn("짧게", () => SetPress("")), Btn("길게", () => SetPress("long")), Btn("두 번", () => SetPress("double")), Btn("이 버튼에 동작 하나 더", Duplicate)));
+        _editor.Children.Add(_pressRow);
+
+        _editor.Children.Add(Caption("동작"));
+        var box = new StackPanel();
+        box.Children.Add(_action);
+        var tools = Line(Btn("마지막 단계 지우기", RemoveLast), Btn("비우기", () => SetAction("")));
+        tools.Margin = new Thickness(0, 10, 0, 0);
+        box.Children.Add(tools);
+        _editor.Children.Add(new Border { Background = (System.Windows.Media.Brush)FindResource("Base"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Child = box });
+
+        _scan.Style = (Style)FindResource("Primary");
+        _scan.Padding = _record.Padding = new Thickness(16, 10, 16, 10);
         _scan.Click += (_, _) => Scan();
         _record.Click += (_, _) => Record();
-        auto.Children.Add(_scan); auto.Children.Add(_record); auto.Children.Add(_waits); auto.Children.Add(_positions);
-        box.Children.Add(auto);
+        var capture = Line(_scan, _record);
+        capture.Margin = new Thickness(0, 10, 0, 6);
+        _editor.Children.Add(capture);
+        _editor.Children.Add(Line(_waits, _positions));
 
-        var trigger = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        trigger.Children.Add(new TextBlock { Text = "누르는 방식", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
-        trigger.Children.Add(Btn("짧게", () => SetPress("")));
-        trigger.Children.Add(Btn("길게", () => SetPress("long")));
-        trigger.Children.Add(Btn("두 번", () => SetPress("double")));
-        trigger.Children.Add(new TextBlock { Text = "※ 버튼을 누른 채 다른 것을 조작해 추가하면 조합 트리거가 됩니다.", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
-        trigger.Children.Add(Btn("줄 복제", () =>
+        // tabs
+        var segs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 12) };
+        foreach (var (seg, tab) in new[] { (_keySeg, _keyTab), (_knobSeg, _knobTab), (_moreSeg, _moreTab) })
         {
-            if (Selected() is not { } b || !b.Input.StartsWith("button")) { _status.Text = "버튼 줄을 고른 뒤 복제하면 길게/두 번 동작을 따로 만들 수 있습니다."; return; }
-            var how = new[] { "long", "double", "" }.FirstOrDefault(h => _rows.All(r => r.Input != MacroInput.WithPress(b.Input, h)));
-            if (how is null) return;
-            var copy = new MacroBinding { Input = MacroInput.WithPress(b.Input, how), Label = b.Label };
-            _rows.Add(copy);
-            _grid.SelectedItem = copy;
-        }));
-        box.Children.Add(trigger);
+            seg.Style = (Style)FindResource("Seg");
+            seg.Checked += (_, _) => { _keyTab.Visibility = _knobTab.Visibility = _moreTab.Visibility = Visibility.Collapsed; tab.Visibility = Visibility.Visible; };
+            segs.Children.Add(seg);
+        }
+        _knobTab.Visibility = _moreTab.Visibility = Visibility.Collapsed;
+        _editor.Children.Add(segs);
+        _editor.Children.Add(_keyTab); _editor.Children.Add(_knobTab); _editor.Children.Add(_moreTab);
 
-        var pick = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var mods = new[] { ("Ctrl", "ctrl"), ("Shift", "shift"), ("Alt", "alt"), ("Win", "win") }
-            .Select(m => new CheckBox { Content = m.Item1, Tag = m.Item2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) }).ToList();
-        foreach (var m in mods) pick.Children.Add(m);
-        var key = new ComboBox { MinWidth = 180, Margin = new Thickness(6, 0, 6, 0), ItemsSource = KeyChoices().ToList(), SelectedIndex = 0 };
-        var held = new CheckBox { Content = "누르는 동안 유지", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        pick.Children.Add(key); pick.Children.Add(held);
-        pick.Children.Add(Btn("추가", () =>
+            .Select(m => new System.Windows.Controls.Primitives.ToggleButton { Content = m.Item1, Tag = m.Item2, Style = (Style)FindResource("Chip") }).ToList();
+        var chips = new WrapPanel();
+        foreach (var m in mods) chips.Children.Add(m);
+        _keyTab.Children.Add(chips);
+        var key = new ComboBox { MinWidth = 210, ItemsSource = KeyChoices().ToList(), SelectedIndex = 0 };
+        var held = new CheckBox { Content = "누르는 동안 유지", VerticalAlignment = VerticalAlignment.Center };
+        _keyTab.Children.Add(Line(key, Btn("추가", () =>
         {
             var parts = mods.Where(m => m.IsChecked == true).Select(m => (string)m.Tag).ToList();
             if (key.SelectedItem is Choice { Token.Length: > 0 } c) parts.Add(c.Token);
@@ -163,36 +232,12 @@ public sealed class MacroPanel : UserControl
             string chord = string.Join('+', parts);
             if (held.IsChecked == true) SetAction("hold " + chord);
             else AddStep(chord);
-        }));
-        box.Children.Add(pick);
+        })));
+        _keyTab.Children.Add(Line(held));
 
-        var knob = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        knob.Children.Add(new TextBlock { Text = "노브 한 번에", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
-        var pair = new ComboBox
-        {
-            MinWidth = 220, Margin = new Thickness(0, 0, 6, 0), SelectedIndex = 0,
-            ItemsSource = new Pair[]
-            {
-                new("볼륨", "VOLUME", "volup", "voldown"), new("화면 밝기", "BRIGHT", "brightness_up", "brightness_down"),
-                new("스크롤", "SCROLL", "scroll_down", "scroll_up"), new("확대/축소", "ZOOM", "ctrl+scroll_up", "ctrl+scroll_down"),
-                new("곡 넘기기", "TRACK", "nexttrack", "prevtrack"), new("탭 전환", "TAB", "ctrl+tab", "ctrl+shift+tab"),
-                new("실행 취소/다시", "UNDO", "ctrl+y", "ctrl+z"),
-            },
-        };
-        knob.Children.Add(pair);
-        knob.Children.Add(Btn("이 노브에 넣기", () => SetKnob((Pair)pair.SelectedItem)));
-        box.Children.Add(knob);
-
-        var speed = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        speed.Children.Add(new TextBlock { Text = "노브 속도 (한 칸에 몇 번)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
-        foreach (int n in new[] { 1, 2, 3, 5, 10 }) speed.Children.Add(Btn($"{n}배", () => SetSpeed(n)));
-        box.Children.Add(speed);
-
-        var special = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        special.Children.Add(new TextBlock { Text = "특수 조합", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
         var preset = new ComboBox
         {
-            MinWidth = 260, Margin = new Thickness(0, 0, 6, 0), SelectedIndex = 0,
+            MinWidth = 290, SelectedIndex = 0,
             ItemsSource = new Choice[]
             {
                 new("Shift + 우클릭", "shift+rclick"), new("Ctrl + 클릭", "ctrl+click"), new("Alt + 클릭", "alt+click"), new("Ctrl + 휠 위 (확대)", "ctrl+scroll_up"),
@@ -207,33 +252,49 @@ public sealed class MacroPanel : UserControl
                 new("실행 취소 3번", "ctrl+z x3"), new("드래그 오른쪽 200", "drag 200 0"),
             },
         };
-        special.Children.Add(preset);
-        special.Children.Add(Btn("넣기", () => AddStep(((Choice)preset.SelectedItem).Token)));
-        box.Children.Add(special);
+        _keyTab.Children.Add(Caption("자주 쓰는 조합"));
+        _keyTab.Children.Add(Line(preset, Btn("넣기", () => AddStep(((Choice)preset.SelectedItem).Token))));
 
-        var extra = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var wait = new ComboBox { Margin = new Thickness(6, 0, 6, 0), ItemsSource = new[] { 100, 200, 300, 500, 1000, 2000, 3000 }, SelectedIndex = 0 };
-        extra.Children.Add(wait);
-        extra.Children.Add(Btn("ms 기다리기 추가", () => AddStep($"wait {wait.SelectedItem}")));
-        var text = new TextBox { MinWidth = 220, Margin = new Thickness(12, 0, 6, 0) };
-        extra.Children.Add(text);
-        extra.Children.Add(Btn("글자 입력 추가", () => { if (text.Text.Length > 0) AddStep("text " + text.Text); }));
-        extra.Children.Add(Btn("마지막 단계 지우기", RemoveLast));
-        extra.Children.Add(Btn("동작 비우기", () => SetAction("")));
-        box.Children.Add(extra);
-
-        var open = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        open.Children.Add(Btn("앱·파일 열기 추가...", () =>
+        var pair = new ComboBox
         {
-            if (Selected() is null) return;
+            MinWidth = 220, SelectedIndex = 0,
+            ItemsSource = new Pair[]
+            {
+                new("볼륨", "VOLUME", "volup", "voldown"), new("화면 밝기", "BRIGHT", "brightness_up", "brightness_down"),
+                new("스크롤", "SCROLL", "scroll_down", "scroll_up"), new("확대/축소", "ZOOM", "ctrl+scroll_up", "ctrl+scroll_down"),
+                new("곡 넘기기", "TRACK", "nexttrack", "prevtrack"), new("탭 전환", "TAB", "ctrl+tab", "ctrl+shift+tab"),
+                new("실행 취소/다시", "UNDO", "ctrl+y", "ctrl+z"),
+            },
+        };
+        _knobTab.Children.Add(Caption("왼쪽·오른쪽을 한 번에"));
+        _knobTab.Children.Add(Line(pair, Btn("이 노브에 넣기", () => SetKnob((Pair)pair.SelectedItem))));
+        _knobTab.Children.Add(Caption("속도 (한 칸에 몇 번)"));
+        _knobTab.Children.Add(Line([.. new[] { 1, 2, 3, 5, 10 }.Select(n => (UIElement)Btn($"{n}배", () => SetSpeed(n)))]));
+
+        var text = new TextBox { Width = 250 };
+        _moreTab.Children.Add(Caption("글자 입력"));
+        _moreTab.Children.Add(Line(text, Btn("추가", () => { if (text.Text.Length > 0) AddStep("text " + text.Text); })));
+        _moreTab.Children.Add(Caption("앱·파일·웹 주소 열기"));
+        var address = new TextBox { Width = 250, ToolTip = "https://..." };
+        _moreTab.Children.Add(Line(address, Btn("주소 추가", () => { if (address.Text.Trim().Length > 0) AddStep("open " + address.Text.Trim()); })));
+        _moreTab.Children.Add(Line(Btn("앱·파일 골라서 추가...", () =>
+        {
             var d = new Microsoft.Win32.OpenFileDialog { Filter = "All|*.*" };
             if (d.ShowDialog() == true) AddStep("open " + d.FileName);
-        }));
-        var address = new TextBox { MinWidth = 260, Margin = new Thickness(6, 0, 6, 0), ToolTip = "https://..." };
-        open.Children.Add(address);
-        open.Children.Add(Btn("웹 주소 열기 추가", () => { if (address.Text.Trim().Length > 0) AddStep("open " + address.Text.Trim()); }));
-        box.Children.Add(open);
-        return box;
+        })));
+        _moreTab.Children.Add(Caption("기다리기 (ms)"));
+        var wait = new ComboBox { Width = 100, ItemsSource = new[] { 100, 200, 300, 500, 1000, 2000, 3000 }, SelectedIndex = 0 };
+        _moreTab.Children.Add(Line(wait, Btn("추가", () => AddStep($"wait {wait.SelectedItem}"))));
+    }
+
+    private void Duplicate()
+    {
+        if (Selected() is not { } b) return;
+        var how = new[] { "long", "double", "" }.FirstOrDefault(h => _rows.All(r => r.Input != MacroInput.WithPress(b.Input, h)));
+        if (how is null) return;
+        var copy = new MacroBinding { Input = MacroInput.WithPress(b.Input, how), Label = b.Label };
+        _rows.Add(copy);
+        _list.SelectedItem = copy;
     }
 
     private sealed record Pair(string Name, string Label, string Right, string Left) { public override string ToString() => Name; }
@@ -245,7 +306,6 @@ public sealed class MacroPanel : UserControl
         var (input, layer) = MacroInput.Split(b.Input);
         var p = input.Split(':');
         if (p.Length < 3 || p[0] is not ("encoder" or "pot")) { _status.Text = "노브 줄을 고르세요 (「FM-1을 눌러서 추가」 후 노브를 돌리면 생깁니다)."; return; }
-        _grid.CommitEdit(DataGridEditingUnit.Row, true);
         var (right, left) = p[0] == "pot" ? ("up", "down") : ("cw", "ccw");
         foreach (var (direction, action) in new[] { (right, pair.Right), (left, pair.Left) })
         {
@@ -255,7 +315,7 @@ public sealed class MacroPanel : UserControl
             row.Action = action;
             if (row.Label.Length == 0) row.Label = pair.Label;
         }
-        _grid.Items.Refresh();
+        RefreshList();
         if (Commit()) _status.Text = $"{pair.Name}: 오른쪽·왼쪽 모두 넣었습니다.";
     }
 
@@ -266,29 +326,27 @@ public sealed class MacroPanel : UserControl
         var (input, layer) = MacroInput.Split(b.Input);
         var p = input.Split(':');
         if (p.Length < 3 || p[0] is not ("encoder" or "pot")) { _status.Text = "속도는 노브 줄에만 설정됩니다."; return; }
-        _grid.CommitEdit(DataGridEditingUnit.Row, true);
         foreach (var r in _rows)
         {
             var (other, otherLayer) = MacroInput.Split(r.Input);
             if (otherLayer == layer && other.StartsWith($"{p[0]}:{p[1]}:")) r.Repeat = times;
         }
-        _grid.Items.Refresh();
+        RefreshList();
         if (Commit()) _status.Text = $"이 노브: 한 칸에 {times}번";
     }
 
     private MacroBinding? Selected()
     {
-        var row = _grid.SelectedItem as MacroBinding;
-        if (row is null) _status.Text = "먼저 표에서 줄을 고르세요. 줄이 없으면 「FM-1을 눌러서 추가」를 누르세요.";
+        var row = _list.SelectedItem as MacroBinding;
+        if (row is null) _status.Text = "먼저 목록에서 줄을 고르세요. 줄이 없으면 「FM-1을 눌러서 추가」를 누르세요.";
         return row;
     }
 
     private void SetAction(string action, MacroBinding? row = null)
     {
         if ((row ?? Selected()) is not { } b) return;
-        _grid.CommitEdit(DataGridEditingUnit.Row, true);
         b.Action = action;
-        _grid.Items.Refresh();
+        RefreshList();
         if (Commit()) _status.Text = action.Length > 0 ? $"{b.Input}: {action}" : $"{b.Input}: 비웠습니다.";
     }
 
@@ -365,37 +423,23 @@ public sealed class MacroPanel : UserControl
         _scan.Content = "⌨ 키·마우스 눌러 입력";
     }
 
-    private sealed class InputNames : IValueConverter
-    {
-        public object Convert(object value, Type t, object p, System.Globalization.CultureInfo c) => MacroInput.Describe(value as string ?? "");
-        public object ConvertBack(object value, Type t, object p, System.Globalization.CultureInfo c) => Binding.DoNothing;
-    }
-
     private void SetPress(string how)
     {
         if (Selected() is not { } b) return;
         string input = MacroInput.WithPress(b.Input, how);
         if (input == b.Input) { if (!b.Input.StartsWith("button")) _status.Text = "길게/두 번은 버튼과 건반에만 됩니다."; return; }
-        _grid.CommitEdit(DataGridEditingUnit.Row, true);
         if (_rows.Any(r => r != b && r.Input == input)) { _status.Text = $"{MacroInput.Describe(input)} 줄이 이미 있습니다."; return; }
         b.Input = input;
-        _grid.Items.Refresh();
+        RefreshList();
         if (Commit()) _status.Text = MacroInput.Describe(input);
     }
 
     private static Button Btn(string text, Action click)
     {
-        var b = new Button { Content = text, Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(10, 3, 10, 3) };
+        var b = new Button { Content = text };
         b.Click += (_, _) => click();
         return b;
     }
-
-    private static DataGridTextColumn Column(string header, string path, double width, bool readOnly = false) => new()
-    {
-        Header = header, IsReadOnly = readOnly,
-        Binding = new Binding(path) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
-        Width = width > 0 ? new DataGridLength(width) : new DataGridLength(1, DataGridLengthUnitType.Star),
-    };
 
     private void FillApps(string? select)
     {
@@ -421,7 +465,9 @@ public sealed class MacroPanel : UserControl
         int i = _apps.SelectedIndex;
         _app = i >= 0 && i < _mac.Profile.Apps.Count ? _mac.Profile.Apps[i] : null;
         _rows = new ObservableCollection<MacroBinding>(_app?.Bindings ?? []);
-        _grid.ItemsSource = _rows;
+        _list.ItemsSource = _rows;
+        _list.SelectedIndex = _rows.Count > 0 ? 0 : -1;
+        ShowSelected();
     }
 
     private void Store()
@@ -432,7 +478,6 @@ public sealed class MacroPanel : UserControl
     /// <summary>Write the edits to the profile and disk. Lines that cannot be understood are reported (and kept).</summary>
     private bool Commit()
     {
-        _grid.CommitEdit(DataGridEditingUnit.Row, true);
         Store();
         _mac.Save();
         _mac.Paint(rebuild: true);
@@ -467,14 +512,22 @@ public sealed class MacroPanel : UserControl
         {
             var row = _rows.FirstOrDefault(r => r.Input == input);
             if (row is null) _rows.Add(row = new MacroBinding { Input = input });
-            _grid.SelectedItem = row;
-            _grid.ScrollIntoView(row);
-            _status.Text = $"{input}: 화면 이름과 동작을 입력하세요.";
+            _list.SelectedItem = row;
+            _list.ScrollIntoView(row);
+            ShowSelected();
+            _status.Text = $"{MacroInput.Describe(input)}: 화면 이름과 동작을 정하세요.";
         }));
     }
 
     private void DeleteRow()
     {
-        if (_grid.SelectedItem is MacroBinding b) { _rows.Remove(b); Commit(); }
+        if (_list.SelectedItem is MacroBinding b) { _rows.Remove(b); Commit(); ShowSelected(); }
     }
+}
+
+/// <summary>Binding input string → what a person reads (used by the row template in the theme).</summary>
+public sealed class InputNames : IValueConverter
+{
+    public object Convert(object value, Type t, object p, System.Globalization.CultureInfo c) => MacroInput.Describe(value as string ?? "");
+    public object ConvertBack(object value, Type t, object p, System.Globalization.CultureInfo c) => Binding.DoNothing;
 }
