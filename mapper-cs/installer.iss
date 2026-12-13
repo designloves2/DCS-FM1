@@ -15,6 +15,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
 OutputDir=release
+SetupIconFile=src\DcsFm1.App\app.ico
 OutputBaseFilename=DCS-FM1-Mapper-{#Version}-setup
 Compression=lzma2
 SolidCompression=yes
