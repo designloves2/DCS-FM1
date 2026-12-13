@@ -73,7 +73,7 @@ public sealed class MacroEngine : IDisposable
             {
                 case Msg.KindEncoder:
                     var turn = Find($"encoder:{id}:{(ev.Value > 0 ? "cw" : "ccw")}");
-                    for (int i = 0; turn is not null && i < Math.Min(Math.Abs((int)ev.Value), 8); i++) Run(turn);
+                    if (turn is not null) Run(turn, Math.Min(Math.Abs((int)ev.Value), 8) * Math.Clamp(turn.Repeat, 1, 10));
                     break;
                 case Msg.KindButton when ev.Value == 1:
                     ButtonDown(id);
@@ -91,7 +91,7 @@ public sealed class MacroEngine : IDisposable
                     {
                         bool upward = v > _pot;
                         _pot += upward ? PotStep : -PotStep;
-                        if (Find($"pot:{id}:{(upward ? "up" : "down")}") is { } p) Run(p);
+                        if (Find($"pot:{id}:{(upward ? "up" : "down")}") is { } p) Run(p, Math.Clamp(p.Repeat, 1, 10));
                     }
                     break;
             }
@@ -140,7 +140,7 @@ public sealed class MacroEngine : IDisposable
         if (_held.Remove(id, out var up)) Queue(up);
     }
 
-    private void Run(MacroBinding b)
+    private void Run(MacroBinding b, int times = 1)
     {
         if (!MacroSyntax.TryParse(b.Action, out var m, out var error)) { Log?.Invoke($"macro '{b.Action}': {error}"); return; }
         if (m.Hold && MacroInput.Split(b.Input).Base.Split(':') is ["button", var id, ..])
@@ -148,7 +148,11 @@ public sealed class MacroEngine : IDisposable
             _held[int.Parse(id)] = m.Release;
             Queue(m.Press);
         }
-        else Queue(m.Hold ? [.. m.Press, .. m.Release] : m.Press);
+        else
+        {
+            IReadOnlyList<Step> once = m.Hold ? [.. m.Press, .. m.Release] : m.Press;
+            for (int i = 0; i < times; i++) Queue(once);
+        }
         Fired?.Invoke(b);
     }
 

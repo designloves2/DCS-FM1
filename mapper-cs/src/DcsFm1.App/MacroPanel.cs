@@ -53,6 +53,7 @@ public sealed class MacroPanel : UserControl
         _grid.Columns.Add(input);
         _grid.Columns.Add(Column("FM-1 화면 이름", nameof(MacroBinding.Label), 160));
         _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0, readOnly: true));
+        _grid.Columns.Add(Column("속도(배)", nameof(MacroBinding.Repeat), 80, readOnly: true));
         _grid.Background = (System.Windows.Media.Brush)FindResource("Base");
         _grid.RowBackground = _grid.Background;
         _grid.Foreground = (System.Windows.Media.Brush)FindResource("Fg");
@@ -180,6 +181,11 @@ public sealed class MacroPanel : UserControl
         knob.Children.Add(Btn("이 노브에 넣기", () => SetKnob((Pair)pair.SelectedItem)));
         box.Children.Add(knob);
 
+        var speed = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        speed.Children.Add(new TextBlock { Text = "노브 속도 (한 칸에 몇 번)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        foreach (int n in new[] { 1, 2, 3, 5, 10 }) speed.Children.Add(Btn($"{n}배", () => SetSpeed(n)));
+        box.Children.Add(speed);
+
         var special = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         special.Children.Add(new TextBlock { Text = "특수 조합", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
         var preset = new ComboBox
@@ -249,6 +255,23 @@ public sealed class MacroPanel : UserControl
         }
         _grid.Items.Refresh();
         if (Commit()) _status.Text = $"{pair.Name}: 오른쪽·왼쪽 모두 넣었습니다.";
+    }
+
+    /// <summary>Speed of the selected knob, both directions.</summary>
+    private void SetSpeed(int times)
+    {
+        if (Selected() is not { } b) return;
+        var (input, layer) = MacroInput.Split(b.Input);
+        var p = input.Split(':');
+        if (p.Length < 3 || p[0] is not ("encoder" or "pot")) { _status.Text = "속도는 노브 줄에만 설정됩니다."; return; }
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        foreach (var r in _rows)
+        {
+            var (other, otherLayer) = MacroInput.Split(r.Input);
+            if (otherLayer == layer && other.StartsWith($"{p[0]}:{p[1]}:")) r.Repeat = times;
+        }
+        _grid.Items.Refresh();
+        if (Commit()) _status.Text = $"이 노브: 한 칸에 {times}번";
     }
 
     private MacroBinding? Selected()

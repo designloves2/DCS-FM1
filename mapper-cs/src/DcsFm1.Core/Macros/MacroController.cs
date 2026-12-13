@@ -11,6 +11,8 @@ public sealed class MacroController : IDisposable
     private readonly object _screen = new();
     private readonly DisplayUpdate[] _pages = new DisplayUpdate[Pages];
     private Action<string>? _learn;
+    private long _lastFocus, _lastFired;
+    private int _focused = -1;
     private int _layer = -1;              // learn: a button held while something else is operated
 
     public string? Path { get; }
@@ -96,6 +98,8 @@ public sealed class MacroController : IDisposable
     public void Paint(bool rebuild = false)
     {
         if (!Profile.MacroMode) return;
+        // redrawing the FM-1 screen while a knob is turning slows the unit: skip the periodic refresh then
+        if (!rebuild && Environment.TickCount64 - _lastFired < 2000) return;
         lock (_screen)
         {
             if (rebuild)
@@ -121,7 +125,13 @@ public sealed class MacroController : IDisposable
         {
             int page = Array.FindIndex(_pages, p => p is not null && p.Label == Screen(0, b).Label);
             if (page < 0) page = Pages - 1;
-            _pages[page] = Screen((byte)page, b);
+            var next = Screen((byte)page, b);
+            long now = Environment.TickCount64;
+            _lastFired = now;
+            // same thing shown big a moment ago: nothing to redraw
+            if (page == _focused && next.Equals(_pages[page]) && now - _lastFocus < 1000) return;
+            _focused = page; _lastFocus = now;
+            _pages[page] = next;
             foreach (var uid in _ctl.Runtime.ConnectedUids())
             {
                 _ctl.Runtime.Show(uid, _pages[page]);

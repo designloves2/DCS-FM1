@@ -134,6 +134,17 @@ public class MacroTriggerTests
     }
 
     [Fact]
+    public void KnobSpeedRepeatsTheAction()
+    {
+        var sink = new Sink();
+        var p = new MacroProfile { Apps = [new AppMacros { Bindings = [new() { Input = "encoder:20:cw", Action = "a", Repeat = 3 }] }] };
+        using var e = new MacroEngine(sink, p) { ForegroundApp = "x" };
+        e.OnInput(new InputEvent(20, Msg.KindEncoder, 2, 0));
+        SpinWait.SpinUntil(() => sink.Keys().Length >= 6, 2000);
+        Assert.Equal("AAAAAA", sink.Keys());
+    }
+
+    [Fact]
     public void NewActionsParse()
     {
         foreach (var a in new[] { "brightness_up", "brightness_down", "volup", "ctrl+z x3", "down shift, click, up shift", "drag 100 -5", "back", "open C:\\a, b.exe" })

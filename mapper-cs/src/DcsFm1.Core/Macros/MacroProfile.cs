@@ -5,6 +5,9 @@ namespace DcsFm1.Core.Macros;
 /// <summary>One FM-1 input → one macro. Input: "button:3", "button:3:long", "encoder:20:cw", "encoder:20:ccw", "pot:30:up", "pot:30:down".</summary>
 public sealed class MacroBinding
 {
+    /// <summary>Knobs only: how many times the action runs per notch.</summary>
+    public int Repeat { get; set; } = 1;
+
     public string Input { get; set; } = "";
     public string Label { get; set; } = "";
     public string Action { get; set; } = "";
