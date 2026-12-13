@@ -41,7 +41,7 @@ public sealed class MacroPanel : UserControl
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         row.Children.Add(Btn("FM-1을 눌러서 추가", LearnOne));
         row.Children.Add(Btn("선택 줄 삭제", DeleteRow));
-        row.Children.Add(Btn("저장", () => { if (Commit()) _status.Text = "저장했습니다."; }));
+        row.Children.Add(new TextBlock { Text = "바꾸면 바로 저장·적용됩니다. 맵퍼 창이 앞에 있을 때는 실행하지 않으니 다른 앱에서 눌러 보세요.", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 0, 0) });
         bottom.Children.Add(row);
         bottom.Children.Add(BuildBuilder());
         bottom.Children.Add(_status);
@@ -390,6 +390,7 @@ public sealed class MacroPanel : UserControl
         _app = null;
         FillApps("*");
         _mac.Save();
+        _mac.Paint(rebuild: true);
     }
 
     private void LearnOne()

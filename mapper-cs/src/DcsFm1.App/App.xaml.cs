@@ -254,6 +254,11 @@ public partial class App : Application
         string bios = Ctl.DcsBiosState();
         int online = Ctl.Devices().Count(d => d.State == "online");
         var state = bios == "error" ? TrayState.Problem : Ctl.Runtime.Engine.Running ? TrayState.Running : TrayState.Stopped;
+        if (Macros.MacroMode)
+        {
+            Tray.SetState(TrayState.Running, $"DCS-FM1 매크로 동작 중 | FM-1 {online}");
+            return;
+        }
         Tray.SetState(state, $"DCS-FM1 {(state == TrayState.Running ? "RUNNING" : "stopped")} | FM-1 {online} | DCS-BIOS {bios}");
     }
 
