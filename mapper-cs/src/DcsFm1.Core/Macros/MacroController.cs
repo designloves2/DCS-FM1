@@ -155,7 +155,7 @@ public sealed class MacroController : IDisposable
     {
         _volumeSent = Environment.TickCount64;
         _focused = -1;                                          // the next macro redraws the big view
-        var page = new DisplayUpdate(Pages - 1, "VOLUME", _volume.ToString(), "%", Widget: 1, Pos: (byte)(_volume * 255 / 100));
+        var page = new DisplayUpdate(Pages - 1, "VOLUME", _volume.ToString(), "%", Flags: Msg.FlagMacro, Widget: 1, Pos: (byte)(_volume * 255 / 100));
         foreach (var uid in _ctl.Runtime.ConnectedUids())
         {
             _ctl.Runtime.Show(uid, page);
@@ -186,7 +186,7 @@ public sealed class MacroController : IDisposable
     }
 
     private static DisplayUpdate Screen(byte page, MacroBinding b) =>
-        new(page, b.Label.Length > 0 ? b.Label : b.Input, b.Action, "",
+        new(page, (b.Label.Length > 0 ? b.Label : MacroInput.Describe(b.Input)).ToUpperInvariant(), b.Action.ToUpperInvariant(), "", Flags: Msg.FlagMacro,
             Widget: (byte)(b.Input.StartsWith("button") ? 2 : 1), Pos: 128);
 
     private void OnFired(MacroBinding b)

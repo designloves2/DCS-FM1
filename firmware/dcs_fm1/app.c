@@ -71,7 +71,7 @@ static struct {
     uint8_t dirty_b1, dirty_b2;          /* the big view's two bands */
 } g;
 
-typedef struct { uint8_t used, flags, widget, pos, mode; char label[17], value[9], unit[5]; } page_t;
+typedef struct { uint8_t used, flags, widget, pos, mode; char label[17], value[17], unit[5]; } page_t;
 static page_t pages[NPAGES];
 
 static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
@@ -309,9 +309,14 @@ static void draw_row(uint32_t r)
     cv_rect(8, ROW_H - 1, 224, 1, C_LINE);
     if (p->used && !(p->flags & 2u)) {                    /* flags: bit0 stale, bit1 blank */
         uint16_t vc = ((p->flags & 1u) || !link_ok()) ? C_DIM : C_HI;
-        int32_t w = text_w(&FONT_B, p->value);
+        char rv[9];                                       /* a list row has room for 8 */
+        int32_t w;
+        int n;
+        for (n = 0; n < 8 && p->value[n]; n++) rv[n] = p->value[n];
+        rv[n] = 0;
+        w = text_w(&FONT_B, rv);
         cv_text(8, 8, &FONT_XS, p->label, C_GRAY);
-        cv_text(232 - w - (p->unit[0] ? text_w(&FONT_XS, p->unit) + 4 : 0), 3, &FONT_B, p->value, vc);
+        cv_text(232 - w - (p->unit[0] ? text_w(&FONT_XS, p->unit) + 4 : 0), 3, &FONT_B, rv, vc);
         if (p->unit[0])
             cv_text(232 - text_w(&FONT_XS, p->unit), 10, &FONT_XS, p->unit, C_DIM);
     }
@@ -363,10 +368,43 @@ static void draw_knob(int cx, int cy, int r, int pos16, int stale)
     }
 }
 
+/* Macro screens (flags bit 2): a half-size widget, the macro's name and action large */
+#define F_MACRO 4u
+
+static void text_fit(int y, const char *s, uint16_t c)  /* centred, the largest font that fits */
+{
+    const felucca_font_t *f = text_w(&FONT_L, s) <= 236 ? &FONT_L : text_w(&FONT_M, s) <= 236 ? &FONT_M : &FONT_B;
+    cv_text(120 - text_w(f, s) / 2, y, f, s, c);
+}
+
+static void draw_knob_small(int cx, int cy, int pos16, int stale)   /* half of draw_knob(.., 62, ..) */
+{
+    int deg, frac_deg = pos16 * 270 / (255 * 16);
+    float th;
+    for (deg = 0; deg <= 270; deg += 6) {
+        th = (float)(deg - 135) * 0.01745329f;
+        cv_rect(cx + (int)(fm_sinf(th) * 28.0f) - 2, cy - (int)(fm_cosf(th) * 28.0f) - 2, 5, 5,
+                deg <= frac_deg ? (stale ? C_DIM : C_HI) : C_LINE);
+    }
+    fill_disc(cx, cy, 21, C_LINE);
+    fill_disc(cx, cy, 19, C_BLACK);
+    th = (float)(frac_deg - 135) * 0.01745329f;
+    cv_line(cx, cy, cx + (int)(fm_sinf(th) * 16.0f), cy - (int)(fm_cosf(th) * 16.0f), stale ? C_GRAY : C_LIGHT);
+}
+
 static void draw_big_b1(const page_t *p, int stale)
 {
     cv_begin(240, BAND1_H, C_BLACK);
-    if (p->widget == W_KNOB) {
+    if (p->flags & F_MACRO) {
+        if (p->widget == W_KNOB) {
+            draw_knob_small(120, 36, g.knob_cur, stale);
+        } else {
+            fill_rrect(84, 8, 72, 24, 12, C_GRAY);
+            fill_rrect(86, 10, 68, 20, 10, C_BLACK);
+            cv_text(120 - text_w(&FONT_XS, "PRESS") / 2, 13, &FONT_XS, "PRESS", C_LIGHT);
+        }
+        text_fit(84, p->label, stale ? C_DIM : C_LIGHT);
+    } else if (p->widget == W_KNOB) {
         draw_knob(120, 74, 62, g.knob_cur, stale);
     } else {
         int lit = p->pos && !stale, toggle = p->mode == 1;
@@ -388,7 +426,14 @@ static void draw_big_b2(const page_t *p, int stale)
 {
     char v[16];
     cv_begin(240, BAND2_H, C_BLACK);
-    if (p->widget == W_KNOB) {
+    if (p->flags & F_MACRO) {
+        int n = 0;
+        const char *s;
+        for (s = p->value; *s && n < 14; s++) v[n++] = *s;
+        if (p->unit[0] == '%') v[n++] = '%';
+        v[n] = 0;
+        text_fit(8, v, stale ? C_DIM : C_HI);
+    } else if (p->widget == W_KNOB) {
         int n = 0, w;
         const char *s;
         for (s = p->value; *s && n < 10; s++) v[n++] = *s;

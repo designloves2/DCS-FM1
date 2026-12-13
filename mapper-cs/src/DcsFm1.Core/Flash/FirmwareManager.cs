@@ -186,10 +186,12 @@ public sealed class FirmwareManager
         string dcs = Norm(CheckPackage(dcsPackage, stock: false));
         var info = Inspect();
         if (info.UnitId is null) throw new FirmwareException("The unit's ID could not be read. Nothing was changed.");
+        // the unit reports the identity without its last digit ("FM-1 770" for the package FM-1_7700)
+        bool IsDcs(string running) => Norm(running) == dcs || Norm(running) + "0" == dcs;
         var mine = Backups(info.UnitId);
-        if (Norm(info.Firmware) == dcs)
+        if (IsDcs(info.Firmware))
         {
-            var previous = mine.LastOrDefault(r => Norm(r.Firmware) != dcs)
+            var previous = mine.LastOrDefault(r => !IsDcs(r.Firmware))
                 ?? throw new FirmwareException($"No backup of an earlier firmware for this unit in {BackupDir}. Nothing was changed.");
             _log($"Now DCS. Switching back to {previous.Firmware}...");
             RestoreBackup(previous.BinPath);

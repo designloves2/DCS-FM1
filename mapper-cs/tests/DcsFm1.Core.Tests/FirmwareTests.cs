@@ -181,6 +181,7 @@ public sealed class FirmwareTests : IDisposable
         var orig = (byte[])_fake.Flash.Clone();
         _mgr.Switch(_dcs);                       // backs up by itself, then installs
         Assert.Equal("FM-1_7700", _fake.Firmware);
+        _fake.Firmware = "FM-1 770";             // what a real unit reports for FM-1_7700
         _mgr.Switch(_dcs);                       // back to what was there before
         Assert.Equal(orig, _fake.Flash);
         Assert.Equal(2, _fake.Writes);

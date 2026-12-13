@@ -17,6 +17,8 @@ public static class Msg
     public const byte WText = 0, WKnob = 1, WButton = 2;
     public const byte ModeClick = 0, ModeToggle = 1;
     public const int LabelMax = 16, ValueMax = 8, UnitMax = 4;
+    /// <summary>Flags bit 2: a Macro mode screen (small widget, large name and action, longer value).</summary>
+    public const byte FlagMacro = 4;
 
     /// <summary>ASCII only (every other character, non-BMP ones too, becomes one '?'); longer text is cut and ends with '~'.</summary>
     public static string Ellipsize(string s, int n)
@@ -120,7 +122,7 @@ public sealed record DisplayUpdate(byte Page, string Label, string Value, string
     public byte[] Encode()
     {
         var lab = Encoding.ASCII.GetBytes(Msg.Ellipsize(Label, Msg.LabelMax));
-        var val = Encoding.ASCII.GetBytes(Msg.Ellipsize(Value, Msg.ValueMax));
+        var val = Encoding.ASCII.GetBytes(Msg.Ellipsize(Value, (Flags & Msg.FlagMacro) != 0 ? Msg.LabelMax : Msg.ValueMax));
         var uni = Encoding.ASCII.GetBytes(Msg.Ellipsize(Unit, Msg.UnitMax));
         var o = new List<byte> { Page, Flags, (byte)lab.Length };
         o.AddRange(lab); o.Add((byte)val.Length); o.AddRange(val); o.Add((byte)uni.Length); o.AddRange(uni);
