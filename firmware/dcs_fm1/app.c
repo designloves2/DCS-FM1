@@ -315,7 +315,15 @@ static void draw_row(uint32_t r)
         for (n = 0; n < 8 && p->value[n]; n++) rv[n] = p->value[n];
         rv[n] = 0;
         w = text_w(&FONT_B, rv);
-        cv_text(8, 8, &FONT_XS, p->label, C_GRAY);
+        if (p->flags & 4u) {                              /* macro list: name as large and bright as the action */
+            char lb[17];
+            int m = 0, room = 232 - w - (p->unit[0] ? text_w(&FONT_XS, p->unit) + 4 : 0) - 8 - 8;
+            while (m < 16 && p->label[m]) { lb[m] = p->label[m]; m++; }
+            lb[m] = 0;
+            while (m > 0 && text_w(&FONT_B, lb) > room) lb[--m] = 0;
+            cv_text(8, 3, &FONT_B, lb, vc);
+        } else
+            cv_text(8, 8, &FONT_XS, p->label, C_GRAY);
         cv_text(232 - w - (p->unit[0] ? text_w(&FONT_XS, p->unit) + 4 : 0), 3, &FONT_B, rv, vc);
         if (p->unit[0])
             cv_text(232 - text_w(&FONT_XS, p->unit), 10, &FONT_XS, p->unit, C_DIM);
