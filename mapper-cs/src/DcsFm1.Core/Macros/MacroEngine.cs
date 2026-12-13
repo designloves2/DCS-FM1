@@ -20,7 +20,16 @@ public sealed class MacroEngine : IDisposable
     private readonly BlockingCollection<IReadOnlyList<Step>> _queue = new(64);
     private readonly Thread _worker;
     private readonly Dictionary<int, IReadOnlyList<Step>> _held = [];   // button id -> steps that let go
-    private readonly Dictionary<int, MacroBinding?> _longPending = [];  // button id -> short action waiting for release
+    private readonly Dictionary<int, MacroBinding?> _waiting = [];      // button id -> short action decided on release
+    private readonly HashSet<int> _down = [], _consumed = [];           // held buttons; those used as a layer key
+    private readonly Dictionary<int, Tap> _taps = [];                   // released once, a second press may follow
+    public const int DoubleMs = 300;
+
+    private sealed class Tap(MacroBinding? shortAction)
+    {
+        public MacroBinding? Short { get; } = shortAction;
+        public Timer Timer = null!;
+    }
     private int _pot = -1;
     private volatile bool _disposed;
 
@@ -39,9 +48,21 @@ public sealed class MacroEngine : IDisposable
         _worker.Start();
     }
 
-    private MacroBinding? Find(string input) =>
-        ForegroundApp is null ? null : Profile.For(ForegroundApp)?.Bindings.FirstOrDefault(b => b.Input == input && b.Action.Trim().Length > 0)
-        ?? Profile.Apps.FirstOrDefault(a => a.Process == "*")?.Bindings.FirstOrDefault(b => b.Input == input && b.Action.Trim().Length > 0);
+    /// <summary>The binding for an input: with a held button first (layer), then plain.</summary>
+    private MacroBinding? Find(string input, int self = -1)
+    {
+        foreach (int held in _down)
+            if (held != self && FindExact($"{input}@button:{held}") is { } layered) { _consumed.Add(held); return layered; }
+        return FindExact(input);
+    }
+
+    private MacroBinding? FindExact(string input) =>
+        ForegroundApp is null ? null
+        : Profile.For(ForegroundApp)?.Bindings.FirstOrDefault(b => b.Input == input && b.Action.Trim().Length > 0)
+          ?? Profile.Apps.FirstOrDefault(a => a.Process == "*")?.Bindings.FirstOrDefault(b => b.Input == input && b.Action.Trim().Length > 0);
+
+    private bool IsLayerKey(int id) =>
+        Profile.Apps.Any(a => a.Bindings.Any(b => b.Input.EndsWith($"@button:{id}", StringComparison.Ordinal)));
 
     public void OnInput(InputEvent ev)
     {
@@ -55,20 +76,13 @@ public sealed class MacroEngine : IDisposable
                     for (int i = 0; turn is not null && i < Math.Min(Math.Abs((int)ev.Value), 8); i++) Run(turn);
                     break;
                 case Msg.KindButton when ev.Value == 1:
-                    var press = Find($"button:{id}");
-                    if (Find($"button:{id}:long") is not null) _longPending[id] = press;   // decide on release / long
-                    else if (press is not null) Run(press);
+                    ButtonDown(id);
                     break;
                 case Msg.KindButton when ev.Value == 2:
-                    if (Find($"button:{id}:long") is { } lng) { _longPending.Remove(id); Run(lng); }
+                    if (Find($"button:{id}:long", id) is { } lng) { _waiting.Remove(id); Run(lng); Let(id); }
                     break;
                 case Msg.KindButton when ev.Value == 0:
-                    if (_held.Remove(id, out var up)) Queue(up);
-                    if (_longPending.Remove(id, out var shortPress) && shortPress is not null)
-                    {
-                        Run(shortPress);
-                        if (_held.Remove(id, out var up2)) Queue(up2);
-                    }
+                    ButtonUp(id);
                     break;
                 case Msg.KindPot:
                     int v = ev.Value & 0xFF;                       // 0..127
@@ -84,10 +98,52 @@ public sealed class MacroEngine : IDisposable
         }
     }
 
+    private void ButtonDown(int id)
+    {
+        if (_taps.Remove(id, out var pending))             // second press in time: the double-press action
+        {
+            pending.Timer.Dispose();
+            if (FindExact($"button:{id}:double") is { } dbl) { _down.Add(id); Run(dbl); Let(id); return; }
+        }
+        var press = Find($"button:{id}", id);
+        bool waits = IsLayerKey(id) || FindExact($"button:{id}:long") is not null || FindExact($"button:{id}:double") is not null;
+        _down.Add(id);
+        _consumed.Remove(id);
+        if (waits) _waiting[id] = press;                   // short, long, double or layer: known on release
+        else if (press is not null) Run(press);
+    }
+
+    private void ButtonUp(int id)
+    {
+        _down.Remove(id);
+        Let(id);
+        bool used = _consumed.Remove(id);
+        if (!_waiting.Remove(id, out var shortPress) || used) return;
+        if (FindExact($"button:{id}:double") is null) { if (shortPress is not null) { Run(shortPress); Let(id); } return; }
+        var tap = new Tap(shortPress);
+        _taps[id] = tap;
+        tap.Timer = new Timer(_ =>
+        {
+            lock (_held)
+            {
+                if (_disposed || !_taps.TryGetValue(id, out var t) || t != tap) return;
+                _taps.Remove(id);
+                t.Timer.Dispose();
+                if (t.Short is not null) { Run(t.Short); Let(id); }
+            }
+        }, null, DoubleMs, Timeout.Infinite);
+    }
+
+    /// <summary>Let go of the keys a hold macro of this button keeps down.</summary>
+    private void Let(int id)
+    {
+        if (_held.Remove(id, out var up)) Queue(up);
+    }
+
     private void Run(MacroBinding b)
     {
         if (!MacroSyntax.TryParse(b.Action, out var m, out var error)) { Log?.Invoke($"macro '{b.Action}': {error}"); return; }
-        if (m.Hold && b.Input.Split(':') is ["button", var id])
+        if (m.Hold && MacroInput.Split(b.Input).Base.Split(':') is ["button", var id, ..])
         {
             _held[int.Parse(id)] = m.Release;
             Queue(m.Press);
@@ -107,7 +163,9 @@ public sealed class MacroEngine : IDisposable
         lock (_held)
         {
             foreach (var up in _held.Values) Queue(up);
-            _held.Clear(); _longPending.Clear(); _pot = -1;
+            _held.Clear(); _waiting.Clear(); _down.Clear(); _consumed.Clear(); _pot = -1;
+            foreach (var t in _taps.Values) t.Timer.Dispose();
+            _taps.Clear();
         }
     }
 

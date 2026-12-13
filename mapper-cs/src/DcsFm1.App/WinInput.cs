@@ -36,14 +36,17 @@ public sealed class WinInput : IInputSender
     private static void Mouse(uint flags, int data = 0, int dx = 0, int dy = 0) =>
         Put(new Input { Type = 0, U = new InputUnion { Mouse = new MouseInput { Dx = dx, Dy = dy, Data = data, Flags = flags } } });
 
+    private static int XButton(int code) => code switch { 3 => 1, 4 => 2, _ => 0 };
+
     public void Send(Step s)
     {
         switch (s.Kind)
         {
             case StepKind.KeyDown: Key(s.Code, false); break;
             case StepKind.KeyUp: Key(s.Code, true); break;
-            case StepKind.MouseDown: Mouse(s.Code switch { 1 => 0x0008u, 2 => 0x0020u, _ => 0x0002u }); break;
-            case StepKind.MouseUp: Mouse(s.Code switch { 1 => 0x0010u, 2 => 0x0040u, _ => 0x0004u }); break;
+            case StepKind.MouseDown: Mouse(s.Code switch { 1 => 0x0008u, 2 => 0x0020u, 3 or 4 => 0x0080u, _ => 0x0002u }, XButton(s.Code)); break;
+            case StepKind.MouseUp: Mouse(s.Code switch { 1 => 0x0010u, 2 => 0x0040u, 3 or 4 => 0x0100u, _ => 0x0004u }, XButton(s.Code)); break;
+            case StepKind.Open: Process.Start(new ProcessStartInfo(s.Text) { UseShellExecute = true })?.Dispose(); break;
             case StepKind.Wheel: Mouse(0x0800, s.Y * 120); break;
             case StepKind.HWheel: Mouse(0x1000, s.X * 120); break;
             case StepKind.Move: Mouse(0x0001, dx: s.X, dy: s.Y); break;

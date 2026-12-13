@@ -11,6 +11,7 @@ public sealed class MacroController : IDisposable
     private readonly object _screen = new();
     private readonly DisplayUpdate[] _pages = new DisplayUpdate[Pages];
     private Action<string>? _learn;
+    private int _layer = -1;              // learn: a button held while something else is operated
 
     public string? Path { get; }
     public MacroProfile Profile { get; }
@@ -44,6 +45,7 @@ public sealed class MacroController : IDisposable
     public void Learn(Action<string>? got)
     {
         _learn = got;
+        _layer = -1;
         Apply();
     }
 
@@ -72,13 +74,17 @@ public sealed class MacroController : IDisposable
     {
         if (_learn is { } got)
         {
+            if (ev.Kind == Msg.KindButton && ev.Value == 1 && _layer < 0) { _layer = ev.InputId; return; }   // wait: tap or layer?
             string? input = ev.Kind switch
             {
-                Msg.KindButton when ev.Value == 1 => $"button:{ev.InputId}",
+                Msg.KindButton when ev.Value == 0 && ev.InputId == _layer => $"button:{ev.InputId}",
+                Msg.KindButton when ev.Value == 1 => $"button:{ev.InputId}@button:{_layer}",
                 Msg.KindEncoder => $"encoder:{ev.InputId}:{(ev.Value > 0 ? "cw" : "ccw")}",
                 _ => null,
             };
             if (input is null) return;
+            if (ev.Kind == Msg.KindEncoder && _layer >= 0) input += $"@button:{_layer}";
+            _layer = -1;
             _learn = null;
             Apply();
             got(input);

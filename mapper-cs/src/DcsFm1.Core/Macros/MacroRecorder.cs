@@ -39,10 +39,14 @@ public sealed class MacroRecorder
     public void Click(int button, int x, int y, long ms)
     {
         if (RecordPositions) { Wait(ms); _steps.Add($"moveto {x} {y}"); _last = ms; }
-        Add(button switch { 1 => "rclick", 2 => "mclick", _ => "click" }, ms);
+        Add(button switch { 1 => "rclick", 2 => "mclick", 3 => "back", 4 => "forward", _ => "click" }, ms);
     }
 
     public void Wheel(bool up, long ms) => Add(up ? "scroll_up" : "scroll_down", ms);
+
+    public void Tilt(bool right, long ms) => Add(right ? "scroll_right" : "scroll_left", ms);
+
+    public bool ModifierHeld => _mods.Count > 0;
 
     private void Wait(long ms)
     {

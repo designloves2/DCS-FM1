@@ -33,7 +33,8 @@ public sealed class InputHook : IDisposable
     /// <summary>Raised after each recorded step; in scan mode the first one ends the scan.</summary>
     public event Action? Changed;
 
-    /// <param name="scanOneKey">Scan mode: take the next key combination (it does not reach Windows), keyboard only.</param>
+    /// <param name="scanOneKey">Scan mode: take the next key or mouse combination (it does not reach Windows).
+    /// A plain left click is left alone so the Mapper stays usable.</param>
     public InputHook(MacroRecorder rec, bool scanOneKey)
     {
         _rec = rec;
@@ -42,7 +43,7 @@ public sealed class InputHook : IDisposable
         _mouse = OnMouse;
         IntPtr mod = GetModuleHandle(null);
         _kh = SetWindowsHookEx(13, _keys, mod, 0);
-        if (!scanOneKey) _mh = SetWindowsHookEx(14, _mouse, mod, 0);
+        _mh = SetWindowsHookEx(14, _mouse, mod, 0);
     }
 
     private static bool Ours(IntPtr hwnd)
@@ -71,18 +72,22 @@ public sealed class InputHook : IDisposable
 
     private IntPtr OnMouse(int code, IntPtr w, IntPtr l)
     {
-        if (code >= 0)
+        if (code >= 0 && _mh != IntPtr.Zero)
         {
             int msg = (int)w;
-            int button = msg switch { 0x201 => 0, 0x204 => 1, 0x207 => 2, _ => -1 };
-            if (button >= 0 || msg == 0x20A)
+            if (msg is 0x201 or 0x204 or 0x207 or 0x20B or 0x20A or 0x20E)   // button downs, wheel, tilt
             {
                 var m = Marshal.PtrToStructure<MouseData>(l);
-                if ((m.Flags & 1) == 0 && !Ours(WindowFromPoint(m.At)))
+                int high = (short)(m.Data >> 16);
+                bool plainLeft = msg == 0x201 && !_rec.ModifierHeld;
+                if ((m.Flags & 1) == 0 && (_scanOneKey ? !plainLeft : !Ours(WindowFromPoint(m.At))))
                 {
-                    if (button >= 0) _rec.Click(button, m.At.X, m.At.Y, _clock.ElapsedMilliseconds);
-                    else _rec.Wheel((m.Data >> 16) > 0, _clock.ElapsedMilliseconds);
+                    long ms = _clock.ElapsedMilliseconds;
+                    if (msg == 0x20A) _rec.Wheel(high > 0, ms);
+                    else if (msg == 0x20E) _rec.Tilt(high > 0, ms);
+                    else _rec.Click(msg switch { 0x204 => 1, 0x207 => 2, 0x20B => high == 2 ? 4 : 3, _ => 0 }, m.At.X, m.At.Y, ms);
                     Changed?.Invoke();
+                    if (_scanOneKey) return 1;
                 }
             }
         }

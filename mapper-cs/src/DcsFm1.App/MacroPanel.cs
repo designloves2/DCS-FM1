@@ -25,7 +25,7 @@ public sealed class MacroPanel : UserControl
         var help = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기",
+            Text = "① FM-1을 눌러서 줄 추가  ②  줄을 고르고 아래에서 「키·마우스 눌러 입력」, 「녹화」, 또는 목록에서 골라 넣기",
         };
         DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
 
@@ -47,7 +47,10 @@ public sealed class MacroPanel : UserControl
         bottom.Children.Add(_status);
         DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
 
-        _grid.Columns.Add(Column("입력", nameof(MacroBinding.Input), 140, readOnly: true));
+        var input = Column("입력", nameof(MacroBinding.Input), 220, readOnly: true);
+        ((Binding)input.Binding).Converter = new InputNames();
+        ((Binding)input.Binding).Mode = BindingMode.OneWay;
+        _grid.Columns.Add(input);
         _grid.Columns.Add(Column("FM-1 화면 이름", nameof(MacroBinding.Label), 160));
         _grid.Columns.Add(Column("동작", nameof(MacroBinding.Action), 0, readOnly: true));
         _grid.Background = (System.Windows.Media.Brush)FindResource("Base");
@@ -86,7 +89,7 @@ public sealed class MacroPanel : UserControl
 
     // ---- making an action without typing it ---------------------------------------------------------------------------
 
-    private readonly Button _scan = new() { Content = "⌨ 키 눌러 입력", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
+    private readonly Button _scan = new() { Content = "⌨ 키·마우스 눌러 입력", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
     private readonly Button _record = new() { Content = "● 녹화 시작", Margin = new Thickness(6, 0, 6, 0), Padding = new Thickness(12, 4, 12, 4) };
     private readonly CheckBox _waits = new() { Content = "시간 간격도", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
     private readonly CheckBox _positions = new() { Content = "클릭 위치도", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
@@ -100,7 +103,7 @@ public sealed class MacroPanel : UserControl
         Choice[] mouse =
         [
             new("(없음: 조합 키만)", ""), new("마우스 왼쪽 클릭", "click"), new("마우스 오른쪽 클릭", "rclick"), new("마우스 가운데 클릭", "mclick"),
-            new("마우스 더블 클릭", "dblclick"), new("휠 위로", "scroll_up"), new("휠 아래로", "scroll_down"), new("휠 왼쪽", "scroll_left"), new("휠 오른쪽", "scroll_right"),
+            new("마우스 더블 클릭", "dblclick"), new("마우스 뒤로 버튼", "back"), new("마우스 앞으로 버튼", "forward"), new("휠 위로", "scroll_up"), new("휠 아래로", "scroll_down"), new("휠 왼쪽", "scroll_left"), new("휠 오른쪽", "scroll_right"),
             new("Enter", "enter"), new("Esc", "esc"), new("Tab", "tab"), new("Space", "space"), new("Backspace", "backspace"), new("Delete", "delete"),
             new("Insert", "insert"), new("Home", "home"), new("End", "end"), new("Page Up", "pageup"), new("Page Down", "pagedown"),
             new("← 화살표", "left"), new("→ 화살표", "right"), new("↑ 화살표", "up"), new("↓ 화살표", "down"), new("Print Screen", "printscreen"),
@@ -124,6 +127,23 @@ public sealed class MacroPanel : UserControl
         _record.Click += (_, _) => Record();
         auto.Children.Add(_scan); auto.Children.Add(_record); auto.Children.Add(_waits); auto.Children.Add(_positions);
         box.Children.Add(auto);
+
+        var trigger = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        trigger.Children.Add(new TextBlock { Text = "누르는 방식", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        trigger.Children.Add(Btn("짧게", () => SetPress("")));
+        trigger.Children.Add(Btn("길게", () => SetPress("long")));
+        trigger.Children.Add(Btn("두 번", () => SetPress("double")));
+        trigger.Children.Add(new TextBlock { Text = "※ 버튼을 누른 채 다른 것을 조작해 추가하면 조합 트리거가 됩니다.", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        trigger.Children.Add(Btn("줄 복제", () =>
+        {
+            if (Selected() is not { } b || !b.Input.StartsWith("button")) { _status.Text = "버튼 줄을 고른 뒤 복제하면 길게/두 번 동작을 따로 만들 수 있습니다."; return; }
+            var how = new[] { "long", "double", "" }.FirstOrDefault(h => _rows.All(r => r.Input != MacroInput.WithPress(b.Input, h)));
+            if (how is null) return;
+            var copy = new MacroBinding { Input = MacroInput.WithPress(b.Input, how), Label = b.Label };
+            _rows.Add(copy);
+            _grid.SelectedItem = copy;
+        }));
+        box.Children.Add(trigger);
 
         var pick = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var mods = new[] { ("Ctrl", "ctrl"), ("Shift", "shift"), ("Alt", "alt"), ("Win", "win") }
@@ -155,6 +175,9 @@ public sealed class MacroPanel : UserControl
                 new("Win + Shift + S (화면 캡처)", "win+shift+s"), new("Win + V (클립보드 기록)", "win+v"), new("Win + Tab (작업 보기)", "win+tab"),
                 new("Alt + Tab (앱 전환)", "alt+tab"), new("Alt + F4 (창 닫기)", "alt+f4"), new("Ctrl + Shift + Esc (작업 관리자)", "ctrl+shift+esc"),
                 new("화면 잠금 (Win + L 대신)", "lock"),
+                new("창 왼쪽 절반", "win+left"), new("창 오른쪽 절반", "win+right"), new("창 최대화", "win+up"), new("창 최소화/복원", "win+down"),
+                new("창을 다른 모니터로", "win+shift+right"), new("다음 가상 데스크톱", "ctrl+win+right"), new("이전 가상 데스크톱", "ctrl+win+left"),
+                new("실행 취소 3번", "ctrl+z x3"), new("드래그 오른쪽 200", "drag 200 0"),
             },
         };
         special.Children.Add(preset);
@@ -171,6 +194,18 @@ public sealed class MacroPanel : UserControl
         extra.Children.Add(Btn("마지막 단계 지우기", RemoveLast));
         extra.Children.Add(Btn("동작 비우기", () => SetAction("")));
         box.Children.Add(extra);
+
+        var open = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        open.Children.Add(Btn("앱·파일 열기 추가...", () =>
+        {
+            if (Selected() is null) return;
+            var d = new Microsoft.Win32.OpenFileDialog { Filter = "All|*.*" };
+            if (d.ShowDialog() == true) AddStep("open " + d.FileName);
+        }));
+        var address = new TextBox { MinWidth = 260, Margin = new Thickness(6, 0, 6, 0), ToolTip = "https://..." };
+        open.Children.Add(address);
+        open.Children.Add(Btn("웹 주소 열기 추가", () => { if (address.Text.Trim().Length > 0) AddStep("open " + address.Text.Trim()); }));
+        box.Children.Add(open);
         return box;
     }
 
@@ -194,15 +229,23 @@ public sealed class MacroPanel : UserControl
     private void AddStep(string step)
     {
         if (Selected() is not { } b) return;
-        if (b.Action.StartsWith("hold ") || b.Action.StartsWith("text ") || b.Action.Contains(", text "))
+        if (b.Action.StartsWith("hold ") || TailStart(b.Action) >= 0)
         { _status.Text = "「유지」와 「글자 입력」 뒤에는 단계를 붙일 수 없습니다. 「마지막 단계 지우기」 후 순서를 바꿔 주세요."; return; }
         SetAction(b.Action.Trim().Length == 0 ? step : b.Action + ", " + step, b);
+    }
+
+    /// <summary>Where a "text" or "open" step starts (it takes the rest of the line); -1 when there is none.</summary>
+    private static int TailStart(string action)
+    {
+        if (action.StartsWith("text ") || action.StartsWith("open ")) return 0;
+        var at = new[] { action.IndexOf(", text ", StringComparison.Ordinal), action.IndexOf(", open ", StringComparison.Ordinal) }.Where(i => i >= 0).ToList();
+        return at.Count > 0 ? at.Min() : -1;
     }
 
     private void RemoveLast()
     {
         if (Selected() is not { } b) return;
-        int text = b.Action.StartsWith("text ") ? 0 : b.Action.IndexOf(", text ", StringComparison.Ordinal);
+        int text = TailStart(b.Action);
         int cut = text >= 0 ? text : b.Action.LastIndexOf(',');
         SetAction(cut > 0 ? b.Action[..cut] : "", b);
     }
@@ -213,8 +256,8 @@ public sealed class MacroPanel : UserControl
         StopHook();
         _target = b;
         var rec = new MacroRecorder { RecordWaits = false };
-        _scan.Content = "키를 누르세요...";
-        _status.Text = "원하는 키 조합을 누르세요 (예: Ctrl+Shift+S).";
+        _scan.Content = "누르세요...";
+        _status.Text = "원하는 조합을 누르세요 (예: Ctrl+Shift+S, Shift+우클릭, 마우스 옆 버튼).";
         _hook = new InputHook(rec, scanOneKey: true);
         _hook.Changed += () => Dispatcher.BeginInvoke(() =>
         {
@@ -252,7 +295,25 @@ public sealed class MacroPanel : UserControl
         _target = null;
         _record.Tag = null;
         _record.Content = "● 녹화 시작";
-        _scan.Content = "⌨ 키 눌러 입력";
+        _scan.Content = "⌨ 키·마우스 눌러 입력";
+    }
+
+    private sealed class InputNames : IValueConverter
+    {
+        public object Convert(object value, Type t, object p, System.Globalization.CultureInfo c) => MacroInput.Describe(value as string ?? "");
+        public object ConvertBack(object value, Type t, object p, System.Globalization.CultureInfo c) => Binding.DoNothing;
+    }
+
+    private void SetPress(string how)
+    {
+        if (Selected() is not { } b) return;
+        string input = MacroInput.WithPress(b.Input, how);
+        if (input == b.Input) { if (!b.Input.StartsWith("button")) _status.Text = "길게/두 번은 버튼과 건반에만 됩니다."; return; }
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        if (_rows.Any(r => r != b && r.Input == input)) { _status.Text = $"{MacroInput.Describe(input)} 줄이 이미 있습니다."; return; }
+        b.Input = input;
+        _grid.Items.Refresh();
+        if (Commit()) _status.Text = MacroInput.Describe(input);
     }
 
     private static Button Btn(string text, Action click)

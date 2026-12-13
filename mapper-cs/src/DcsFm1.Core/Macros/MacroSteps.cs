@@ -2,9 +2,9 @@ using System.Globalization;
 
 namespace DcsFm1.Core.Macros;
 
-public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock }
+public enum StepKind { KeyDown, KeyUp, MouseDown, MouseUp, Wheel, HWheel, Move, Wait, Text, MoveTo, Lock, Open }
 
-/// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle).</summary>
+/// <summary>One low-level action. <see cref="Code"/> is a Windows virtual key or a mouse button (0 left, 1 right, 2 middle, 3 back, 4 forward).</summary>
 public readonly record struct Step(StepKind Kind, int Code = 0, int X = 0, int Y = 0, string Text = "");
 
 /// <summary>A parsed macro. Hold macros keep their keys down while the FM-1 button is held.</summary>
@@ -17,6 +17,9 @@ public sealed record Macro(IReadOnlyList<Step> Press, IReadOnlyList<Step> Releas
 ///   move 10 -5              relative mouse move    wait 100                      milliseconds
 ///   text Hello, world       types the rest of the line (keep it last)
 ///   hold shift              (alone) keys stay down while the FM-1 button is held
+///   ctrl+z x3               repeat                 down shift / up shift         press or let go on its own
+///   drag 100 0              left-button drag       back forward                  mouse side buttons
+///   open C:\a.exe | https://…   opens a program, file or address (rest of the line)
 /// </summary>
 public static class MacroSyntax
 {
@@ -64,6 +67,7 @@ public static class MacroSyntax
         while (rest.Length > 0)
         {
             string part;
+            if (rest.StartsWith("open ", StringComparison.OrdinalIgnoreCase)) { press.Add(new Step(StepKind.Open, Text: rest[5..].Trim().Trim('"'))); break; }
             if (rest.StartsWith("text ", StringComparison.OrdinalIgnoreCase)) { press.Add(new Step(StepKind.Text, Text: rest[5..])); break; }
             int comma = rest.IndexOf(',');
             if (comma < 0) { part = rest.Trim(); rest = ""; }
@@ -71,6 +75,23 @@ public static class MacroSyntax
             if (part.Length == 0) continue;
             var words = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             string head = words[0].ToLowerInvariant();
+            if (head is "down" or "up" && words.Length == 2)
+            {
+                var d = new List<Step>(); var u = new List<Step>();
+                if (!Chord(words[1], d, u, out error, holdOnly: true)) return false;
+                press.AddRange(head == "down" ? d : u);
+                continue;
+            }
+            if (head == "drag")
+            {
+                if (words.Length != 3 || !int.TryParse(words[1], out int x) || !int.TryParse(words[2], out int y))
+                { error = "drag needs two numbers, for example: drag 100 0"; return false; }
+                press.AddRange([new Step(StepKind.MouseDown), new Step(StepKind.Wait, X: 30), new Step(StepKind.Move, X: x, Y: y), new Step(StepKind.Wait, X: 30), new Step(StepKind.MouseUp)]);
+                continue;
+            }
+            int times = 1;
+            if (words.Length == 2 && words[1].Length > 1 && words[1][0] is 'x' or 'X' && int.TryParse(words[1][1..], out int n) && n is > 0 and <= 100)
+            { times = n; words = [words[0]]; part = words[0]; }
             if (head == "lock" && words.Length == 1) { press.Add(new Step(StepKind.Lock)); continue; }
             if (head == "wait")
             {
@@ -102,6 +123,12 @@ public static class MacroSyntax
                 var up = new List<Step>();
                 if (!Chord(part, press, up, out error, holdOnly: false)) return false;
                 press.AddRange(up);
+                if (times > 1)
+                {
+                    var once = new List<Step>(); var back = new List<Step>();
+                    Chord(part, once, back, out _, holdOnly: false);
+                    for (int i = 1; i < times; i++) { press.AddRange(once); press.AddRange(back); }
+                }
             }
         }
         if (press.Count == 0) { error = "empty macro"; return false; }
@@ -119,7 +146,7 @@ public static class MacroSyntax
         foreach (var raw in tokens)
         {
             string t = raw.Trim().ToLowerInvariant();
-            int button = t switch { "click" or "lclick" => 0, "rclick" => 1, "mclick" => 2, _ => -1 };
+            int button = t switch { "click" or "lclick" => 0, "rclick" => 1, "mclick" => 2, "back" => 3, "forward" => 4, _ => -1 };
             if (TryKey(t, out int vk)) { down.Add(new Step(StepKind.KeyDown, vk)); ups.Add(new Step(StepKind.KeyUp, vk)); }
             else if (button >= 0) { down.Add(new Step(StepKind.MouseDown, button)); ups.Add(new Step(StepKind.MouseUp, button)); }
             else if (holdOnly) { error = $"cannot hold: {raw}"; return false; }

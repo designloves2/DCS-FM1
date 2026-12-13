@@ -97,3 +97,60 @@ public class MacroRecorderTests
         Assert.Contains(m.Press, s => s.Kind == StepKind.MoveTo && s.X == 5 && s.Y == 6);
     }
 }
+
+public class MacroTriggerTests
+{
+    private sealed class Sink : IInputSender
+    {
+        public readonly List<Step> Steps = [];
+        public void Send(Step step) { lock (Steps) Steps.Add(step); }
+        public string Keys() { lock (Steps) return string.Concat(Steps.Where(s => s.Kind == StepKind.KeyDown).Select(s => (char)s.Code)); }
+    }
+
+    private static InputEvent Btn(int id, int v) => new((byte)id, Msg.KindButton, (sbyte)v, 0);
+
+    [Fact]
+    public void LayerLongAndDoubleDoNotAlsoFireTheShortAction()
+    {
+        var sink = new Sink();
+        var p = new MacroProfile
+        {
+            Apps = [new AppMacros { Bindings =
+            [
+                new() { Input = "button:1", Action = "a" }, new() { Input = "button:1:long", Action = "b" },
+                new() { Input = "button:2", Action = "c" }, new() { Input = "button:2:double", Action = "d" },
+                new() { Input = "button:3", Action = "e" }, new() { Input = "button:4@button:3", Action = "f" },
+            ] }],
+        };
+        using var e = new MacroEngine(sink, p) { ForegroundApp = "x" };
+        e.OnInput(Btn(1, 1)); e.OnInput(Btn(1, 0));                                   // short: A
+        e.OnInput(Btn(1, 1)); e.OnInput(Btn(1, 2)); e.OnInput(Btn(1, 0));             // long: B only
+        e.OnInput(Btn(2, 1)); e.OnInput(Btn(2, 0)); e.OnInput(Btn(2, 1)); e.OnInput(Btn(2, 0));   // double: D only
+        e.OnInput(Btn(3, 1)); e.OnInput(Btn(4, 1)); e.OnInput(Btn(4, 0)); e.OnInput(Btn(3, 0));   // layer: F only
+        SpinWait.SpinUntil(() => sink.Keys().Length >= 4, 2000);
+        e.OnInput(Btn(2, 1)); e.OnInput(Btn(2, 0));                                   // single tap: C after the wait
+        SpinWait.SpinUntil(() => sink.Keys().Length >= 5, 3000);
+        Assert.Equal("ABDFC", sink.Keys());
+    }
+
+    [Fact]
+    public void NewActionsParse()
+    {
+        foreach (var a in new[] { "ctrl+z x3", "down shift, click, up shift", "drag 100 -5", "back", "open C:\\a, b.exe" })
+            Assert.True(MacroSyntax.TryParse(a, out _, out var err), a + " " + err);
+        Assert.True(MacroSyntax.TryParse("a x3", out var m, out _));
+        Assert.Equal(6, m.Press.Count);
+        Assert.Equal("버튼 3 누른 채 + 노브 1 · 오른쪽", MacroInput.Describe("encoder:20:cw@button:3"));
+    }
+}
+
+public class MacroRecorderMouseTests
+{
+    [Fact]
+    public void SideButtonsAndTiltAreRecorded()
+    {
+        var r = new MacroRecorder { RecordWaits = false };
+        r.Click(3, 0, 0, 0); r.Click(4, 0, 0, 1); r.Tilt(true, 2); r.Key(0xA0, true, 3); r.Click(1, 0, 0, 4);
+        Assert.Equal("back, forward, scroll_right, shift+rclick", r.Text);
+    }
+}
