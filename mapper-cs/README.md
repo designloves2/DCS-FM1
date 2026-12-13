@@ -37,3 +37,12 @@ input unless the Mapper is run as administrator too.
 릴리즈(설치 파일·포터블)에는 M-Flasher와 DCS 펌웨어가 함께 들어 있습니다(라이선스는 `licenses` 폴더). 「⇄ 펌웨어 전환」만 누르면
 백업 후 설치합니다. 이미 DCS 펌웨어인 FM-1을 다른 PC에서 되돌리려면, 처음 설치한 PC의 백업 폴더
 (`문서\DCS-FM1\backups`)를 함께 옮겨야 합니다.
+
+## DCS-BIOS 설치 (DCS 모드에 필요)
+
+DCS-BIOS가 없으면 DCS 모드는 잠기고, 메뉴의 DCS World를 누르면 설치 안내가 나옵니다.
+
+1. https://github.com/DCS-Skunkworks/dcs-bios/releases/latest 에서 압축 파일을 받습니다.
+2. `DCS-BIOS` 폴더를 `저장된 게임\DCS\Scripts\` 안에 넣습니다.
+3. 같은 `Scripts` 폴더의 `Export.lua`에 `dofile(lfs.writedir() .. [[Scripts\DCS-BIOS\BIOS.lua]])` 한 줄을 추가합니다.
+4. DCS를 다시 시작하고, 안내 창에서 「다시 확인」을 누릅니다.

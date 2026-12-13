@@ -42,6 +42,7 @@ public sealed class MacroController : IDisposable
     public void SetMode(bool macro)
     {
         if (Profile.MacroMode == macro) return;
+        if (!macro && !_ctl.HasDcsBios) { _ctl.Note("DCS mode needs DCS-BIOS"); return; }
         Profile.MacroMode = macro;
         if (!macro) Engine.ReleaseAll();
         Apply();

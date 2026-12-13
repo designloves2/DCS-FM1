@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Threading;
 using DcsFm1.Core;
 using DcsFm1.Core.DcsBios;
@@ -86,9 +86,14 @@ public partial class App : Application
         string? macroFile = bench || demo ? null
             : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DCS-FM1", "macros.json");
         Macros = new Core.Macros.MacroController(Ctl, new WinInput(), macroFile);
+        if (!bench && !demo && !Ctl.HasDcsBios) Macros.SetMode(true);      // no DCS-BIOS: only Macro mode works
         Tray = new TrayHost();
         Tray.ShowMode(Macros.MacroMode);
-        Tray.MacroModeRequested += Macros.SetMode;
+        Tray.MacroModeRequested += macro =>
+        {
+            if (!macro && !Ctl.HasDcsBios) { ShowMain(); MainWin.ShowDcsBiosGuide(); }
+            else Macros.SetMode(macro);
+        };
         Macros.ModeChanged += () => Dispatcher.BeginInvoke(() => Tray.ShowMode(Macros.MacroMode));
         _foreground = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         int beat = 0;

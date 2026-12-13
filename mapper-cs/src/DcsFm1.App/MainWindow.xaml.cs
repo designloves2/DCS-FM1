@@ -96,6 +96,21 @@ public partial class MainWindow : Window
         g.Children.Add(t); g.Children.Add(el);
     }
 
+    private Action _showMode = () => { };
+
+    public void ShowDcsBiosGuide()
+    {
+        new DcsBiosGuide(() =>
+        {
+            if (!_ctl.ReloadCatalog()) return false;
+            FillControls();
+            _showMode();
+            ((App)Application.Current).Macros.SetMode(false);
+            RefreshAll();
+            return true;
+        }) { Owner = this }.ShowDialog();
+    }
+
     private Brush Res(string key) => (Brush)FindResource(key);
 
     private Border CardBox(UIElement child) =>
@@ -121,7 +136,7 @@ public partial class MainWindow : Window
         var side = new StackPanel { Margin = new Thickness(12, 16, 12, 12) };
         side.Children.Add(new TextBlock { Text = "DCS-FM1", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(12, 0, 0, 0) });
         side.Children.Add(Heading("모드"));
-        var dcsMode = Nav("✈  DCS World", () => app.Macros.SetMode(false));
+        var dcsMode = Nav("✈  DCS World", () => { if (_ctl.HasDcsBios) app.Macros.SetMode(false); else ShowDcsBiosGuide(); });
         var macroMode = Nav("⌨  매크로", () => app.Macros.SetMode(true));
         side.Children.Add(dcsMode); side.Children.Add(macroMode);
 
@@ -228,6 +243,8 @@ public partial class MainWindow : Window
             bool macro = app.Macros.MacroMode;
             dcsMode.Style = (Style)FindResource(macro ? "Nav" : "NavOn");
             macroMode.Style = (Style)FindResource(macro ? "NavOn" : "Nav");
+            dcsMode.Content = _ctl.HasDcsBios ? "✈  DCS World" : "🔒  DCS World (설치 필요)";
+            dcsMode.Opacity = _ctl.HasDcsBios ? 1 : 0.55;
             title.Text = macro ? "매크로" : "DCS World";
             sub.Text = macro ? "바꾸면 바로 저장·적용됩니다. 맵퍼가 앞에 있을 때는 실행하지 않습니다." : "FM-1 입력을 F/A-18C 조작에 연결합니다.";
             if (!macro && _macros.Visibility == Visibility.Visible) _macros.Leave();
@@ -236,6 +253,7 @@ public partial class MainWindow : Window
             dcs.Visibility = run.Visibility = stop.Visibility = _bios.Visibility = macro ? Visibility.Collapsed : Visibility.Visible;
         }
         _macros.Visibility = Visibility.Collapsed;
+        _showMode = ShowMode;
         ShowMode();
         app.Macros.ModeChanged += () => Dispatcher.BeginInvoke(ShowMode);
         return root;

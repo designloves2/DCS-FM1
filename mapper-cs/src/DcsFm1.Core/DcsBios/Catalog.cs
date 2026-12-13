@@ -38,8 +38,18 @@ public sealed class Catalog
         Controls.Add(c);
     }
 
-    public static string DefaultDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games", "DCS", "Scripts", "DCS-BIOS");
+    /// <summary>DCS_BIOS_DIR, else the Saved Games folder DCS uses ("DCS", or "DCS.openbeta" on older installs).</summary>
+    public static string DefaultDir
+    {
+        get
+        {
+            if (Environment.GetEnvironmentVariable("DCS_BIOS_DIR") is { Length: > 0 } set) return set;
+            string saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+            string stable = Path.Combine(saved, "DCS", "Scripts", "DCS-BIOS");
+            string beta = Path.Combine(saved, "DCS.openbeta", "Scripts", "DCS-BIOS");
+            return !Directory.Exists(stable) && Directory.Exists(beta) ? beta : stable;
+        }
+    }
 
     public static string JsonDir(string? dcsBiosDir = null) => Path.Combine(dcsBiosDir ?? DefaultDir, "doc", "json");
 

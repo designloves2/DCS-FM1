@@ -64,6 +64,16 @@ public sealed class AppController : IDisposable
         Runtime = new Runtime(Profile, Catalog, Sender.Send, Decoder, gate);
     }
 
+    /// <summary>DCS mode needs the control list DCS-BIOS ships. Read it again after DCS-BIOS was installed.</summary>
+    public bool ReloadCatalog(string? dcsBiosDir = null)
+    {
+        var fresh = Catalog.LoadModule(Module, dcsBiosDir);
+        lock (Gate) foreach (var c in fresh.Controls) Catalog.Add(c);
+        return HasDcsBios;
+    }
+
+    public bool HasDcsBios => Catalog.Controls.Count > 0;
+
     public void Note(string s)
     {
         lock (Messages) Messages.Add(s);
