@@ -176,3 +176,28 @@ public class MacroRecorderMouseTests
         Assert.Equal("back, forward, scroll_right, shift+rclick", r.Text);
     }
 }
+
+public class SettingsBundleTests
+{
+    private sealed class Quiet : IInputSender { public void Send(Step step) { } }
+
+    [Fact]
+    public void ExportThenImportRestoresMacros_AndRefusesOtherFiles()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            using var ctl = new AppController(multicast: false, exportPort: 0);
+            using var mac = new MacroController(ctl, new Quiet(), null);
+            mac.Profile.Apps[0].Bindings.Add(new() { Input = "button:1", Action = "ctrl+s", Repeat = 3 });
+            SettingsBundle.Export(ctl, mac, path);
+            mac.Profile.Apps[0].Bindings.Clear();
+            SettingsBundle.Import(ctl, mac, path);
+            Assert.Equal(("ctrl+s", 3), (mac.Profile.Apps[0].Bindings[0].Action, mac.Profile.Apps[0].Bindings[0].Repeat));
+            File.WriteAllText(path, "{}");
+            Assert.Throws<FormatException>(() => SettingsBundle.Import(ctl, mac, path));
+            Assert.Single(mac.Profile.Apps[0].Bindings);
+        }
+        finally { File.Delete(path); }
+    }
+}

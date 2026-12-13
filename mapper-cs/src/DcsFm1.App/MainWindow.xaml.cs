@@ -114,8 +114,8 @@ public partial class MainWindow : Window
         buttons.Children.Add(Btn("Virtual FM-1", (_, _) => ((App)Application.Current).OpenVirtualPanel()));
         buttons.Children.Add(Btn("⇄ 펌웨어 전환", (_, _) => OpenFirmware(switchNow: true)));
         buttons.Children.Add(Btn("Firmware...", (_, _) => OpenFirmware()));
-        buttons.Children.Add(Btn("Load profile", (_, _) => LoadProfile()));
-        buttons.Children.Add(Btn("Save profile", (_, _) => SaveProfile()));
+        buttons.Children.Add(Btn("설정 불러오기", (_, _) => ImportSettings()));
+        buttons.Children.Add(Btn("설정 저장", (_, _) => ExportSettings()));
         buttons.Children.Add(Btn("RUN", (_, _) => Run()));
         buttons.Children.Add(Btn("STOP", (_, _) => { _ctl.Stop(); RefreshStatus(); }));
         DockPanel.SetDock(buttons, Dock.Right);
@@ -185,7 +185,7 @@ public partial class MainWindow : Window
 
         // the DCS / Macro switch swaps the whole body (and the DCS-only buttons)
         var dcsParts = new UIElement[] { mid, s2, right };
-        var dcsButtons = buttons.Children.OfType<Button>().Where(b => b.Content is "Load profile" or "Save profile" or "RUN" or "STOP").ToList();
+        var dcsButtons = buttons.Children.OfType<Button>().Where(b => b.Content is "RUN" or "STOP").ToList();
         _macros = new MacroPanel(app.Macros);
         Grid.SetColumn(_macros, 2); Grid.SetColumnSpan(_macros, 3); body.Children.Add(_macros);
         void ShowMode()
@@ -441,23 +441,41 @@ public partial class MainWindow : Window
         if (CurrentMapping() is { } mp && _uid is not null) { _ctl.DeleteMapping(_uid, mp.MappingId); RefreshTable(); }
     }
 
-    private void SaveProfile()
+    private void ExportSettings()
     {
-        var d = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "profile.json" };
-        if (d.ShowDialog(this) == true) { _ctl.SaveProfile(d.FileName); _ctl.Note($"saved {d.FileName}"); }
+        var app = (App)Application.Current;
+        if (app.Macros.MacroMode) _macros.Leave();                        // keep what is being typed
+        var d = new SaveFileDialog { Filter = "DCS-FM1 설정 (*.json)|*.json", FileName = $"DCS-FM1-settings-{DateTime.Now:yyyyMMdd}.json" };
+        if (d.ShowDialog(this) != true) return;
+        try { SettingsBundle.Export(_ctl, app.Macros, d.FileName); _ctl.Note($"설정 저장: {d.FileName}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, e.Message, "설정 저장 실패", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
-    private void LoadProfile()
+    private void ImportSettings()
     {
-        var d = new OpenFileDialog { Filter = "JSON (*.json)|*.json" };
+        var app = (App)Application.Current;
+        var d = new OpenFileDialog { Filter = "DCS-FM1 설정 (*.json)|*.json" };
         if (d.ShowDialog(this) != true) return;
-        try { _ctl.LoadProfile(d.FileName); }
-        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or FormatException)
+        if (MessageBox.Show(this, "지금의 DCS 설정과 매크로를 이 파일의 내용으로 바꿉니다. 계속할까요?", "설정 불러오기",
+                            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
         {
-            MessageBox.Show(this, e.Message, "Load failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (app.Macros.MacroMode) _macros.Leave();
+            string keep = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DCS-FM1", "settings-before-import.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(keep)!);
+            SettingsBundle.Export(_ctl, app.Macros, keep);                // a way back
+            SettingsBundle.Import(_ctl, app.Macros, d.FileName);
+            _ctl.Note($"설정 불러옴: {d.FileName} (이전 설정: {keep})");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or InvalidOperationException)
+        {
+            MessageBox.Show(this, e.Message, "설정 불러오기 실패", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
-        _ctl.Note($"loaded {d.FileName}");
+        if (app.Macros.MacroMode) _macros.Refresh();
         RefreshAll();
     }
 }

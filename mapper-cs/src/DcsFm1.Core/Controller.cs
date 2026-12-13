@@ -321,9 +321,11 @@ public sealed class AppController : IDisposable
 
     public void SaveProfile(string path) => File.WriteAllText(path, Profile.ToJson());
 
-    public void LoadProfile(string path)
+    public void LoadProfile(string path) => LoadProfileJson(File.ReadAllText(path));
+
+    public void LoadProfileJson(string json)
     {
-        var p = Profile.FromJson(File.ReadAllText(path));
+        var p = Profile.FromJson(json);
         lock (Gate)
         {
             Profile.ProfileName = p.ProfileName;

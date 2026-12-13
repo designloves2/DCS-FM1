@@ -66,6 +66,16 @@ public sealed class MacroController : IDisposable
         Paint(rebuild: true);
     }
 
+    /// <summary>Take over imported macros (and their DCS / Macro switch).</summary>
+    public void Replace(MacroProfile imported)
+    {
+        Engine.ReleaseAll();
+        Profile.Apps = imported.Apps;
+        SetMode(imported.MacroMode);
+        Save();
+        Paint(rebuild: true);
+    }
+
     public void Save()
     {
         if (Path is null) return;
