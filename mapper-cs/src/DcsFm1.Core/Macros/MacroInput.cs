@@ -22,11 +22,12 @@ public static class MacroInput
         return layer.Length > 0 ? $"{s}@{layer}" : s;
     }
 
+    // English on purpose: without a screen name this text goes to the FM-1, whose fonts are ASCII only
     private static string Name(string kind, int id) => kind switch
     {
-        "button" => id >= 32 ? $"건반 {id - 31}" : $"버튼 {id}",
-        "encoder" => id switch { 20 => "SELECT 노브", 21 => "ALGORITHM 노브", 22 => "PRESETS 노브", _ => $"KNOB{id - 22}" },
-        "pot" => "MASTER 노브",
+        "button" => id >= 32 ? $"KEY {id - 31}" : $"BTN {id}",
+        "encoder" => id switch { 20 => "SELECT", 21 => "ALGO", 22 => "PRESETS", _ => $"KNOB{id - 22}" },
+        "pot" => "MASTER",
         _ => $"{kind} {id}",
     };
 
@@ -37,10 +38,10 @@ public static class MacroInput
         if (p.Length < 2 || !int.TryParse(p[1], out int id)) return input;
         string how = p.Length > 2 ? p[2] switch
         {
-            "long" => " · 길게", "double" => " · 두 번", "cw" => " · 오른쪽", "ccw" => " · 왼쪽", "up" => " · 올림", "down" => " · 내림", _ => " · " + p[2],
+            "long" => " LONG", "double" => " x2", "cw" => " >", "ccw" => " <", "up" => " UP", "down" => " DOWN", _ => " " + p[2],
         } : "";
         var l = layer.Split(':');
-        string held = l.Length == 2 && int.TryParse(l[1], out int h) ? $"{Name(l[0], h)} 누른 채 + " : "";
+        string held = l.Length == 2 && int.TryParse(l[1], out int h) ? $"{Name(l[0], h)}+" : "";
         return held + Name(p[0], id) + how;
     }
 }
